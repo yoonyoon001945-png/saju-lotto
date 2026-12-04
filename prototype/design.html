@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<!-- PROTOTYPE · 버려도 되는 디자인 시안입니다. 실제 계산 없음, 모든 숫자는 예시 데이터. -->
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>사주 로또 · 디자인 시안</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Serif+KR:wght@400;600;800&family=Pretendard&display=swap" rel="stylesheet">
+<link href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css" rel="stylesheet">
+<style>
+  :root {
+    --wood:#4caf7a; --fire:#e2574c; --earth:#d9a441; --metal:#e8e4da; --water:#4a78c2;
+    --ball1:#f6c343; --ball2:#4e8fe0; --ball3:#e5574f; --ball4:#9aa0a8; --ball5:#5cbf6a;
+  }
+  /* A: 먹·금 (다크 동양풍) */
+  body[data-v="a"] {
+    --bg:#0d0e12; --bg2:#14161c; --card:#181b22; --line:#2a2e38; --text:#ece6d6; --sub:#9a937f;
+    --accent:#c9a45c; --accent2:#e8cf8f; --accentInk:#1a1408;
+    --title:'Noto Serif KR', serif; --body:'Pretendard', system-ui, sans-serif; --radius:14px;
+    --metal:#e8e4da; --water:#5b8be0;
+  }
+  /* B: 한지 (라이트 동양풍) */
+  body[data-v="b"] {
+    --bg:#f3ede0; --bg2:#ebe3d2; --card:#fbf8f1; --line:#d9cfba; --text:#221d16; --sub:#7a6f5c;
+    --accent:#b23a2e; --accent2:#8c2a20; --accentInk:#fff7ee;
+    --title:'Noto Serif KR', serif; --body:'Pretendard', system-ui, sans-serif; --radius:6px;
+    --metal:#8f8a80; --water:#2f4f8a;
+  }
+  /* C: 모던 카드 */
+  body[data-v="c"] {
+    --bg:#f2f4f7; --bg2:#e9ecf1; --card:#ffffff; --line:#e3e7ee; --text:#191f28; --sub:#6b7684;
+    --accent:#3d5afe; --accent2:#2a3fd1; --accentInk:#fff;
+    --title:'Pretendard', system-ui, sans-serif; --body:'Pretendard', system-ui, sans-serif; --radius:22px;
+    --metal:#a4a9b3; --water:#3b6fd8;
+  }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  body { background:var(--bg); color:var(--text); font-family:var(--body); min-height:100vh; padding-bottom:90px; transition:background .3s,color .3s; }
+  body[data-v="a"] { background: radial-gradient(1200px 600px at 80% -10%, #2a2312 0%, transparent 60%), radial-gradient(900px 500px at -10% 110%, #11203a 0%, transparent 60%), var(--bg); }
+  body[data-v="b"] { background-image: radial-gradient(#00000008 1px, transparent 1px); background-size: 6px 6px; }
+  .wrap { max-width:1180px; margin:0 auto; padding:24px 20px; }
+  header { display:flex; align-items:center; justify-content:space-between; gap:16px; margin-bottom:24px; flex-wrap:wrap; }
+  .brand { display:flex; align-items:center; gap:12px; }
+  .seal { width:44px; height:44px; border-radius:10px; display:grid; place-items:center; font-family:'Noto Serif KR',serif; font-weight:800; font-size:20px; background:var(--accent); color:var(--accentInk); box-shadow:0 0 0 3px color-mix(in srgb, var(--accent) 30%, transparent); }
+  body[data-v="b"] .seal { border-radius:4px; transform:rotate(-4deg); }
+  body[data-v="c"] .seal { border-radius:50%; }
+  .brand h1 { font-family:var(--title); font-size:22px; font-weight:800; letter-spacing:-.5px; }
+  .brand p { font-size:12px; color:var(--sub); }
+  .hdr-right { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+  .chip { background:var(--card); border:1px solid var(--line); border-radius:999px; padding:8px 14px; font-size:13px; display:flex; gap:8px; align-items:center; }
+  .chip b { color:var(--accent); }
+  .grid { display:grid; grid-template-columns: 380px 1fr; gap:20px; }
+  @media (max-width: 900px) { .grid { grid-template-columns: 1fr; } }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:var(--radius); padding:20px; }
+  body[data-v="a"] .card { background: linear-gradient(180deg, #1b1e26, #15171d); box-shadow: inset 0 1px 0 #ffffff08; }
+  body[data-v="c"] .card { border:none; box-shadow:0 2px 10px #0b17330d; }
+  .card h2 { font-family:var(--title); font-size:16px; font-weight:700; margin-bottom:14px; display:flex; justify-content:space-between; align-items:center; }
+  .card h2 small { font-family:var(--body); font-weight:400; font-size:12px; color:var(--sub); }
+  .stack { display:flex; flex-direction:column; gap:20px; }
+
+  /* 사주 기둥 */
+  .person { display:flex; justify-content:space-between; align-items:flex-end; margin-bottom:16px; }
+  .person .name { font-family:var(--title); font-size:22px; font-weight:800; }
+  .person .birth { font-size:12px; color:var(--sub); margin-top:2px; }
+  .pillars { display:grid; grid-template-columns:repeat(4,1fr); gap:8px; }
+  .pillar { text-align:center; }
+  .pillar .lbl { font-size:11px; color:var(--sub); margin-bottom:6px; }
+  .glyph { border-radius:10px; padding:10px 0 6px; margin-bottom:6px; font-family:'Noto Serif KR',serif; font-weight:800; font-size:30px; line-height:1; position:relative; border:1px solid color-mix(in srgb, var(--c) 45%, transparent); background:color-mix(in srgb, var(--c) 14%, transparent); color:var(--c); }
+  .glyph span { display:block; font-size:10px; font-weight:600; font-family:var(--body); margin-top:6px; opacity:.85; }
+  .pillar.me .glyph:first-of-type { outline:2px solid var(--accent); outline-offset:2px; }
+  .daymaster { margin-top:14px; padding:12px 14px; border-radius:10px; background:var(--bg2); font-size:13px; line-height:1.6; }
+  .daymaster b { color:var(--accent); }
+  .ohaeng { margin-top:16px; display:flex; flex-direction:column; gap:8px; }
+  .oh-row { display:grid; grid-template-columns: 54px 1fr 28px; align-items:center; gap:10px; font-size:13px; }
+  .oh-bar { height:10px; background:var(--bg2); border-radius:99px; overflow:hidden; }
+  .oh-bar i { display:block; height:100%; border-radius:99px; background:var(--c); width:0; transition:width .9s cubic-bezier(.2,.8,.2,1); }
+  .oh-row .n { text-align:right; color:var(--sub); font-variant-numeric:tabular-nums; }
+  .lucky { margin-top:14px; display:flex; gap:6px; flex-wrap:wrap; font-size:12px; color:var(--sub); align-items:center; }
+
+  /* 설정 */
+  .ctrl { display:grid; grid-template-columns:1fr 1fr; gap:18px 24px; }
+  @media (max-width: 640px) { .ctrl { grid-template-columns:1fr; } }
+  .field label { font-size:12px; color:var(--sub); display:block; margin-bottom:8px; }
+  .slider-row { display:flex; justify-content:space-between; font-size:13px; margin-bottom:6px; }
+  .slider-row b { color:var(--accent); }
+  input[type=range] { width:100%; accent-color:var(--accent); }
+  .seg { display:flex; background:var(--bg2); border-radius:10px; padding:3px; gap:3px; }
+  .seg button { flex:1; border:none; background:transparent; color:var(--sub); padding:8px 6px; border-radius:8px; font:inherit; font-size:13px; cursor:pointer; }
+  .seg button.on { background:var(--card); color:var(--text); font-weight:700; box-shadow:0 1px 4px #0003; }
+  body[data-v="a"] .seg button.on { background:#2a2d36; color:var(--accent2); }
+  .stepper { display:flex; align-items:center; gap:10px; }
+  .stepper button { width:34px; height:34px; border-radius:10px; border:1px solid var(--line); background:var(--bg2); color:var(--text); font-size:18px; cursor:pointer; }
+  .stepper b { min-width:36px; text-align:center; font-size:18px; }
+  .board-help { font-size:12px; color:var(--sub); margin:2px 0 8px; display:flex; gap:12px; flex-wrap:wrap; }
+  .board-help i { display:inline-block; width:10px; height:10px; border-radius:3px; margin-right:4px; vertical-align:-1px; }
+  .board { display:grid; grid-template-columns:repeat(9,1fr); gap:5px; }
+  .board button { aspect-ratio:1; border-radius:8px; border:1px solid var(--line); background:var(--bg2); color:var(--text); font:inherit; font-size:13px; cursor:pointer; position:relative; transition:transform .1s; }
+  .board button:active { transform:scale(.92); }
+  .board button.fix { background:var(--accent); color:var(--accentInk); border-color:var(--accent); font-weight:800; }
+  .board button.ex { opacity:.35; text-decoration:line-through; }
+  .go { margin-top:20px; width:100%; padding:16px; border:none; border-radius:var(--radius); background:var(--accent); color:var(--accentInk); font-family:var(--title); font-size:18px; font-weight:800; cursor:pointer; letter-spacing:1px; transition:transform .15s, box-shadow .2s; }
+  body[data-v="a"] .go { background:linear-gradient(180deg, #e2c27a, #b38a3e); box-shadow:0 8px 30px #c9a45c33; }
+  .go:hover { transform:translateY(-1px); }
+
+  /* 결과 */
+  .sets { display:flex; flex-direction:column; gap:12px; }
+  .set { display:grid; grid-template-columns: 34px 1fr auto; align-items:center; gap:14px; padding:12px 14px; border-radius:12px; background:var(--bg2); }
+  .set .no { font-family:var(--title); font-weight:800; color:var(--sub); font-size:15px; }
+  .balls { display:flex; gap:8px; flex-wrap:wrap; }
+  .ball { width:42px; height:42px; border-radius:50%; display:grid; place-items:center; font-weight:800; font-size:16px; color:#fff; text-shadow:0 1px 2px #0005; background: radial-gradient(circle at 32% 28%, #ffffffcc 0 8%, transparent 30%), var(--bc); box-shadow: inset -4px -6px 10px #0003, 0 3px 6px #0003; opacity:0; transform: translateY(-30px) rotate(-180deg) scale(.6); }
+  .ball.in { animation: drop .6s cubic-bezier(.2,1.4,.4,1) forwards; }
+  @keyframes drop { to { opacity:1; transform:none; } }
+  .ball.fixed { outline:2px solid var(--accent); outline-offset:2px; }
+  .tags { display:flex; gap:6px; flex-wrap:wrap; justify-content:flex-end; max-width:260px; }
+  .tag { font-size:11px; padding:4px 8px; border-radius:99px; border:1px solid var(--line); color:var(--sub); white-space:nowrap; }
+  .tag.oh { color:var(--c); border-color:color-mix(in srgb, var(--c) 50%, transparent); }
+  @media (max-width: 640px) { .set { grid-template-columns: 1fr; } .tags { justify-content:flex-start; max-width:none; } .set .no { display:none; } .ball { width:38px; height:38px; font-size:15px; } }
+  .result-actions { display:flex; gap:8px; margin-top:14px; }
+  .btn2 { flex:1; padding:11px; border-radius:10px; border:1px solid var(--line); background:transparent; color:var(--text); font:inherit; font-size:14px; cursor:pointer; }
+
+  /* 통계 */
+  .heat { display:grid; grid-template-columns:repeat(15,1fr); gap:4px; }
+  .heat div { aspect-ratio:1; border-radius:6px; display:grid; place-items:center; font-size:11px; font-weight:700; color:var(--text); background:color-mix(in srgb, var(--accent) calc(var(--h) * 1%), var(--bg2)); }
+  .legend { display:flex; justify-content:space-between; font-size:11px; color:var(--sub); margin-top:8px; }
+  .notice { margin-top:24px; text-align:center; font-size:12px; color:var(--sub); line-height:1.7; }
+
+  /* 시안 전환 바 */
+  .vbar { position:fixed; left:50%; bottom:16px; transform:translateX(-50%); background:#111c; backdrop-filter:blur(10px); border-radius:999px; padding:6px; display:flex; gap:4px; z-index:9; box-shadow:0 8px 30px #0006; }
+  .vbar button { border:none; background:transparent; color:#ccc; padding:9px 16px; border-radius:999px; font:inherit; font-size:13px; cursor:pointer; }
+  .vbar button.on { background:#fff; color:#111; font-weight:700; }
+  .vbar .tagp { color:#f6c343; font-size:11px; padding:0 10px 0 12px; align-self:center; }
+</style>
+</head>
+<body data-v="a">
+<div class="wrap">
+  <header>
+    <div class="brand">
+      <div class="seal">命</div>
+      <div><h1>사주 로또</h1><p>나의 사주와 1,252회의 기록으로 만드는 나만의 번호</p></div>
+    </div>
+    <div class="hdr-right">
+      <div class="chip">최신 <b>제1252회</b> 2026.11.28 · 9 19 23 28 33 44 + 43</div>
+      <div class="chip">👤 <b>홍길동</b> ▾</div>
+    </div>
+  </header>
+
+  <div class="grid">
+    <div class="stack">
+      <section class="card">
+        <h2>나의 사주팔자 <small>예시 데이터</small></h2>
+        <div class="person">
+          <div><div class="name">홍길동</div><div class="birth">양력 1985년 3월 15일 09:30 · 남</div></div>
+          <div class="chip" style="padding:5px 10px;font-size:12px">수정</div>
+        </div>
+        <div class="pillars" id="pillars"></div>
+        <div class="daymaster">일간 <b>갑목(甲木)</b> · 곧게 뻗은 큰 나무.<br>사주에 <b>금(金)</b>이 부족하고 <b>목(木)</b>이 강해요. 부족한 기운의 번호에 가중치를 줍니다.</div>
+        <div class="ohaeng" id="ohaeng"></div>
+        <div class="lucky">행운 기운 숫자: <span id="lucky"></span></div>
+      </section>
+    </div>
+
+    <div class="stack">
+      <section class="card">
+        <h2>추천 조건 <small>원하는 대로 골라 보세요</small></h2>
+        <div class="ctrl">
+          <div class="field">
+            <label>사주와 통계 반영 비중</label>
+            <div class="slider-row"><span>사주 <b id="sajuP">60</b>%</span><span>통계 <b id="statP">40</b>%</span></div>
+            <input type="range" min="0" max="100" value="60" id="ratio">
+          </div>
+          <div class="field">
+            <label>통계 방식</label>
+            <div class="seg" data-seg><button>많이 나온</button><button class="on">고르게</button><button>덜 나온</button></div>
+          </div>
+          <div class="field">
+            <label>홀짝 비율</label>
+            <div class="seg" data-seg><button>무관</button><button class="on">3:3</button><button>4:2</button><button>2:4</button></div>
+          </div>
+          <div class="field">
+            <label>몇 세트 받을까요?</label>
+            <div class="stepper"><button id="minus">−</button><b id="cnt">5</b><button id="plus">+</button><span style="font-size:12px;color:var(--sub)">세트</span></div>
+          </div>
+        </div>
+        <div class="field" style="margin-top:18px">
+          <label>번호판 · 한 번 누르면 고정수, 두 번 누르면 제외수</label>
+          <div class="board-help"><span><i style="background:var(--accent)"></i>꼭 넣기</span><span><i style="background:var(--line)"></i>빼기 (흐리게)</span></div>
+          <div class="board" id="board"></div>
+        </div>
+        <button class="go" id="go">번호 뽑기</button>
+      </section>
+
+      <section class="card">
+        <h2>추천 번호 <small id="when">제1253회 대상 · 2026.12.05 추첨</small></h2>
+        <div class="sets" id="sets"></div>
+        <div class="result-actions"><button class="btn2">기록에 저장</button><button class="btn2">복사하기</button><button class="btn2">이미지로 저장</button></div>
+      </section>
+
+      <section class="card">
+        <h2>1~1252회 번호별 출현 <small>진할수록 자주 나옴</small></h2>
+        <div class="heat" id="heat"></div>
+        <div class="legend"><span>적게 나옴</span><span>많이 나옴</span></div>
+      </section>
+    </div>
+  </div>
+
+  <p class="notice">로또는 매 회차 무작위로 추첨되어 어떤 번호 조합이든 1등 확률은 똑같이 약 814만분의 1이에요.<br>이 프로그램은 사주와 기록으로 <b>나만의 의미 있는 번호</b>를 만드는 재미를 위한 도구입니다.</p>
+</div>
+
+<div class="vbar">
+  <span class="tagp">시안</span>
+  <button data-v="a">A 먹·금 (다크)</button>
+  <button data-v="b">B 한지 (라이트)</button>
+  <button data-v="c">C 모던 카드</button>
+</div>
+
+<script>
+const OH = { 목:'var(--wood)', 화:'var(--fire)', 토:'var(--earth)', 금:'var(--metal)', 수:'var(--water)' };
+// 예시 사주: 시 일 월 년 (오른쪽에서 왼쪽으로 읽는 전통 순서)
+const pillars = [
+  { lbl:'시주', top:['己','기토','토'], bot:['巳','사화','화'] },
+  { lbl:'일주 (나)', top:['甲','갑목','목'], bot:['寅','인목','목'], me:true },
+  { lbl:'월주', top:['己','기토','토'], bot:['卯','묘목','목'] },
+  { lbl:'년주', top:['乙','을목','목'], bot:['丑','축토','토'] },
+];
+document.getElementById('pillars').innerHTML = pillars.map(p => `
+  <div class="pillar ${p.me?'me':''}"><div class="lbl">${p.lbl}</div>
+    <div class="glyph" style="--c:${OH[p.top[2]]}">${p.top[0]}<span>${p.top[1]}</span></div>
+    <div class="glyph" style="--c:${OH[p.bot[2]]}">${p.bot[0]}<span>${p.bot[1]}</span></div>
+  </div>`).join('');
+const dist = [['목',4],['화',1],['토',3],['금',0],['수',0]];
+const ohName = { 목:'木 목', 화:'火 화', 토:'土 토', 금:'金 금', 수:'水 수' };
+document.getElementById('ohaeng').innerHTML = dist.map(([k,n]) => `
+  <div class="oh-row" style="--c:${OH[k]}"><span style="color:${OH[k]};font-weight:700">${ohName[k]}</span><div class="oh-bar"><i data-w="${n/8*100}"></i></div><span class="n">${n}</span></div>`).join('');
+setTimeout(()=>document.querySelectorAll('.oh-bar i').forEach(i=>i.style.width=i.dataset.w+'%'),200);
+const lucky = [4,9,14,19,24,29,34,39,44];
+document.getElementById('lucky').innerHTML = lucky.map(n=>`<span class="tag oh" style="--c:var(--metal)">${n}</span>`).join('') + ' <span>(금 기운 4·9 끝자리)</span>';
+
+// 번호판
+const state = {}; // n -> 'fix' | 'ex'
+state[19]='fix'; state[13]='ex'; state[40]='ex';
+const board = document.getElementById('board');
+function drawBoard(){ board.innerHTML=''; for(let n=1;n<=45;n++){ const b=document.createElement('button'); b.textContent=n; if(state[n]) b.className=state[n];
+  b.onclick=()=>{ state[n] = !state[n] ? 'fix' : state[n]==='fix' ? 'ex' : undefined; drawBoard(); }; board.appendChild(b);} }
+drawBoard();
+
+// 세그먼트, 슬라이더, 스테퍼
+document.querySelectorAll('[data-seg]').forEach(s=>s.querySelectorAll('button').forEach(b=>b.onclick=()=>{ s.querySelectorAll('button').forEach(x=>x.classList.remove('on')); b.classList.add('on'); }));
+const ratio=document.getElementById('ratio'); ratio.oninput=()=>{ sajuP.textContent=ratio.value; statP.textContent=100-ratio.value; };
+let cnt=5; plus.onclick=()=>{cnt=Math.min(10,cnt+1);cntEl()}; minus.onclick=()=>{cnt=Math.max(1,cnt-1);cntEl()}; function cntEl(){document.getElementById('cnt').textContent=cnt;}
+
+// 공 색: 실제 로또 규칙
+const ballColor = n => n<=10?'var(--ball1)':n<=20?'var(--ball2)':n<=30?'var(--ball3)':n<=40?'var(--ball4)':'var(--ball5)';
+function pick(){ const fixed=Object.keys(state).filter(k=>state[k]==='fix').map(Number); const pool=[]; for(let n=1;n<=45;n++) if(!state[n]) pool.push(n);
+  const s=new Set(fixed); while(s.size<6){ const w = Math.random()<.45 ? lucky : pool; const n=w[Math.floor(Math.random()*w.length)]; if(state[n]!=='ex') s.add(n);} return [...s].sort((a,b)=>a-b); }
+function draw(){ const sets=document.getElementById('sets'); sets.innerHTML='';
+  for(let i=0;i<cnt;i++){ const nums=pick(); const sum=nums.reduce((a,b)=>a+b,0); const odd=nums.filter(n=>n%2).length; const metal=nums.filter(n=>n%5===4).length;
+    const row=document.createElement('div'); row.className='set';
+    row.innerHTML=`<div class="no">${String.fromCharCode(65+i)}</div><div class="balls">${nums.map(n=>`<div class="ball ${state[n]==='fix'?'fixed':''}" style="--bc:${ballColor(n)}">${n}</div>`).join('')}</div>
+      <div class="tags"><span class="tag oh" style="--c:var(--metal)">금 기운 ${metal}개</span><span class="tag">홀짝 ${odd}:${6-odd}</span><span class="tag">합계 ${sum}</span></div>`;
+    sets.appendChild(row);
+    row.querySelectorAll('.ball').forEach((b,j)=>setTimeout(()=>b.classList.add('in'), i*180 + j*90));
+  } }
+document.getElementById('go').onclick=draw; draw();
+
+// 출현 빈도 (예시값)
+let seed=7; const rnd=()=>(seed=(seed*9301+49297)%233280)/233280;
+document.getElementById('heat').innerHTML = Array.from({length:45},(_,i)=>`<div style="--h:${Math.round(15+rnd()*75)}">${i+1}</div>`).join('');
+
+// 시안 전환 (?v=a|b|c)
+function setV(v){ document.body.dataset.v=v; document.querySelectorAll('.vbar button').forEach(b=>b.classList.toggle('on',b.dataset.v===v)); const u=new URL(location); u.searchParams.set('v',v); history.replaceState(null,'',u); }
+document.querySelectorAll('.vbar button').forEach(b=>b.onclick=()=>setV(b.dataset.v));
+setV(new URL(location).searchParams.get('v')||'a');
+</script>
+</body>
+</html>

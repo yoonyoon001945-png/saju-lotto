@@ -1,0 +1,23 @@
+{
+  "name": "saju-lotto",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "vitest run src",
+    "bench": "vitest run bench",
+    "test:watch": "vitest src",
+    "update-data": "node scripts/fetch-draws.ts"
+  },
+  "dependencies": {
+    "lunar-javascript": "^1.7.8"
+  },
+  "devDependencies": {
+    "typescript": "^7.0.2",
+    "vite": "^8.4.1",
+    "vitest": "^5.1.2"
+  }
+}

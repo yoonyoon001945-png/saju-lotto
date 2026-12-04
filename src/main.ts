@@ -1,0 +1,728 @@
+import { computeSaju, ELEMENTS, PLACES, type BirthInput, type Element, type PlaceKey, type Saju } from './saju';
+import { drawUrl, nextDrawInfo, parseDrawResponse, type Draw } from './draws';
+import { checkTicket, recommend, type OddEven, type StatMode, type TicketSet } from './recommend';
+import { createStore, type Profile, type Settings } from './store';
+import { MAX_FIXED, toggleBoard, type Mark } from './board';
+import { syncMissing } from './sync';
+import { backtest, THEORY, type BacktestResult } from './backtest';
+import { fortuneNumbers } from './fortune';
+import { BRANCH_SLOTS, parseDate, parseTime, wallTimeForBranch } from './birthText';
+
+const store = createStore(localStorage);
+const $app = document.getElementById('app')!;
+
+// ───────── 상태 ─────────
+const S = {
+  draws: [] as Draw[],
+  profile: null as Profile | null,
+  sajuRatio: 60,
+  statMode: 'balanced' as StatMode,
+  statRange: 0, // 0 = 전체, 아니면 최근 N회
+  oddEven: '3:3' as OddEven,
+  sumMode: 'normal' as 'any' | 'normal',
+  sets: 5,
+  board: {} as Record<number, Mark>,
+  boardMode: 'fix' as Mark,
+  results: [] as TicketSet[],
+  animate: false,
+  /** 결과 중 저장한 세트 번호 */
+  savedIdx: [] as number[],
+  error: '',
+  btRange: 300,
+  bt: null as BacktestResult | null,
+  btError: '',
+  fortuneOpen: false,
+  fortuneAnim: false,
+  tab: 'today' as Tab,
+  myError: '',
+};
+
+type Tab = 'today' | 'pick' | 'history' | 'analysis';
+const TABS: [Tab, string, string][] = [
+  ['today', '오늘', '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>'],
+  ['pick', '번호 뽑기', '<circle cx="8" cy="9" r="4"/><circle cx="16" cy="9" r="4"/><circle cx="12" cy="16" r="4"/>'],
+  ['history', '내 번호', '<path d="M6 3h12v18l-6-4-6 4z"/>'],
+  ['analysis', '분석', '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>'],
+];
+const DEFAULTS: Settings = { sajuRatio: 60, statMode: 'balanced', statRange: 0, oddEven: '3:3', sumMode: 'normal', sets: 5, fixed: [], excluded: [] };
+
+/** 지금 화면의 조건 → 저장 형태 */
+function currentSettings(): Settings {
+  const pick = (m: Mark) => Object.keys(S.board).map(Number).filter((n) => S.board[n] === m).sort((a, b) => a - b);
+  return { sajuRatio: S.sajuRatio, statMode: S.statMode, statRange: S.statRange, oddEven: S.oddEven, sumMode: S.sumMode, sets: S.sets, fixed: pick('fix'), excluded: pick('ex') };
+}
+function applySettings(v: Settings) {
+  Object.assign(S, { sajuRatio: v.sajuRatio, statMode: v.statMode, statRange: v.statRange, oddEven: v.oddEven, sumMode: v.sumMode, sets: v.sets });
+  S.board = {};
+  for (const n of v.fixed) S.board[n] = 'fix';
+  for (const n of v.excluded) S.board[n] = 'ex';
+}
+/** 프로필을 바꿀 때: 그 사람의 조건을 꺼내고 결과는 비운다 */
+function setProfile(p: Profile | null) {
+  S.profile = p;
+  if (p) store.setCurrentProfileId(p.id);
+  applySettings((p && store.settings(p.id)) || DEFAULTS);
+  clearResults();
+}
+/** 사주가 바뀌면 그 전 사주로 만든 결과는 맞지 않으니 비운다 */
+function clearResults() {
+  S.results = [];
+  S.savedIdx = [];
+  S.fortuneOpen = false;
+  S.bt = null;
+  S.error = '';
+}
+
+const STEM_KO: Record<string, string> = { 甲: '갑', 乙: '을', 丙: '병', 丁: '정', 戊: '무', 己: '기', 庚: '경', 辛: '신', 壬: '임', 癸: '계' };
+const BRANCH_KO: Record<string, string> = { 子: '자', 丑: '축', 寅: '인', 卯: '묘', 辰: '진', 巳: '사', 午: '오', 未: '미', 申: '신', 酉: '유', 戌: '술', 亥: '해' };
+const DAY_MASTER_IMAGE: Record<string, string> = {
+  甲: '곧게 뻗은 큰 나무', 乙: '부드러운 풀과 꽃', 丙: '세상을 비추는 태양', 丁: '어둠을 밝히는 촛불', 戊: '든든한 큰 산',
+  己: '곡식을 키우는 논밭', 庚: '단단한 바위와 쇠', 辛: '빛나는 보석', 壬: '넓은 바다와 큰 강', 癸: '생명을 적시는 비와 이슬',
+};
+const EL_HANJA: Record<Element, string> = { 목: '木', 화: '火', 토: '土', 금: '金', 수: '水' };
+const EL_VAR: Record<Element, string> = { 목: 'var(--wood)', 화: 'var(--fire)', 토: 'var(--earth)', 금: 'var(--metal)', 수: 'var(--water)' };
+const EL_DIGITS: Record<Element, string> = { 수: '1·6', 화: '2·7', 목: '3·8', 금: '4·9', 토: '5·0' };
+
+const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
+const ballColor = (n: number) => (n <= 10 ? 'var(--ball1)' : n <= 20 ? 'var(--ball2)' : n <= 30 ? 'var(--ball3)' : n <= 40 ? 'var(--ball4)' : 'var(--ball5)');
+const ball = (n: number, cls = '', delay?: number) =>
+  `<div class="ball ${cls}" style="--bc:${ballColor(n)}${delay !== undefined ? `;animation-delay:${delay}ms` : ''}">${n}</div>`;
+const fmtDate = (d: string) => d.replaceAll('-', '.');
+const latest = () => S.draws[S.draws.length - 1];
+
+function toast(msg: string) {
+  const t = document.createElement('div');
+  t.className = 'toast';
+  t.textContent = msg;
+  document.body.appendChild(t);
+  setTimeout(() => t.remove(), 2600);
+}
+
+// ───────── 사주 카드 ─────────
+function sajuCard(p: Profile | null): string {
+  if (!p) return `<section class="card"><h2>나의 사주팔자</h2><div class="empty">아직 프로필이 없어요.<br><button class="btn2 primary" data-act="new-profile" style="margin-top:12px;flex:none;padding:10px 18px">생년월일 입력하기</button></div></section>`;
+  const s = computeSaju(p.birth);
+  const b = p.birth;
+  const birthText = `${b.calendar === 'solar' ? '양력' : `음력${b.leapMonth ? '(윤달)' : ''}`} ${b.year}년 ${b.month}월 ${b.day}일 ${b.hour !== undefined ? `${String(b.hour).padStart(2, '0')}:${String(b.minute ?? 0).padStart(2, '0')}` : '· 시간 모름'}`;
+  // 전통 순서: 오른쪽부터 년·월·일·시 → 화면에는 시·일·월·년
+  const order = [...s.pillars].reverse();
+  const cells = (s.pillars.length === 3 ? [`<div class="pillar unknown"><div class="lbl">시주</div><div class="glyph">?<span>모름</span></div><div class="glyph">?<span>모름</span></div></div>`] : []).concat(
+    order.map((pl) => `
+      <div class="pillar ${pl.label === '일주' ? 'me' : ''}"><div class="lbl">${pl.label}${pl.label === '일주' ? ' (나)' : ''}</div>
+        <div class="glyph" style="--c:${EL_VAR[pl.stemElement]}">${pl.stem}<span>${STEM_KO[pl.stem]}${pl.stemElement}</span></div>
+        <div class="glyph" style="--c:${EL_VAR[pl.branchElement]}">${pl.branch}<span>${BRANCH_KO[pl.branch]}${pl.branchElement}</span></div>
+      </div>`),
+  );
+  const total = s.pillars.length * 2;
+  const { weak, strong } = weakStrong(s);
+  const dm = s.dayMaster;
+  return `<section class="card">
+    <h2>나의 사주팔자 <small>${s.correction ? `${s.correction.place} 기준 시간 보정 ${s.correction.minutes}분${s.correction.dst ? ' (서머타임 포함)' : ''}` : '출생 시간 모름'}</small></h2>
+    <div class="person"><div><div class="name">${esc(p.name)}</div><div class="birth">${birthText}</div></div>
+      <button class="chip" data-act="edit-profile" style="padding:6px 12px;font-size:12px">수정</button></div>
+    <div class="pillars">${cells.join('')}</div>
+    <div class="daymaster">일간 <b>${STEM_KO[dm.stem]}${dm.element}(${dm.stem}${EL_HANJA[dm.element]})</b> · ${DAY_MASTER_IMAGE[dm.stem]}.<br>
+      사주에 <b>${weak.map((e) => `${e}(${EL_HANJA[e]})`).join('·')}</b> 기운이 부족하고 <b>${strong.map((e) => `${e}(${EL_HANJA[e]})`).join('·')}</b> 기운이 강해요. 부족한 기운의 번호에 가중치를 줘요.</div>
+    <div class="ohaeng">${ELEMENTS.map((e) => `<div class="oh-row" style="--c:${EL_VAR[e]}"><span>${EL_HANJA[e]} ${e}</span><div class="oh-bar"><i style="width:${(s.elementCount[e] / total) * 100}%"></i></div><span class="n">${s.elementCount[e]}</span></div>`).join('')}</div>
+    <div class="lucky">행운 기운 숫자: 끝자리 ${weak.map((e) => `<b style="color:${EL_VAR[e]}">${EL_DIGITS[e]}</b>(${e})`).join(', ')}</div>
+  </section>`;
+}
+
+function weakStrong(s: Saju) {
+  const c = s.elementCount;
+  const min = Math.min(...ELEMENTS.map((e) => c[e]));
+  const max = Math.max(...ELEMENTS.map((e) => c[e]));
+  return { weak: ELEMENTS.filter((e) => c[e] === min), strong: ELEMENTS.filter((e) => c[e] === max) };
+}
+
+// ───────── 조건 카드 ─────────
+function seg<T extends string | number>(name: string, items: [T, string][], cur: T) {
+  return `<div class="seg">${items.map(([v, l]) => `<button class="${v === cur ? 'on' : ''}" data-seg="${name}" data-val="${v}">${l}</button>`).join('')}</div>`;
+}
+
+function controlCard(): string {
+  return `<section class="card">
+    <h2>추천 조건 <small>원하는 대로 골라 보세요</small></h2>
+    <div class="ctrl">
+      <div class="field"><label>사주와 통계 반영 비중</label>
+        <div class="slider-row"><span>사주 <b id="sajuP">${S.sajuRatio}</b>%</span><span>통계 <b id="statP">${100 - S.sajuRatio}</b>%</span></div>
+        <input type="range" min="0" max="100" step="10" value="${S.sajuRatio}" id="ratio"></div>
+      <div class="field"><label>통계 방식</label>${seg('statMode', [['hot', '많이 나온'], ['balanced', '고르게'], ['cold', '덜 나온']], S.statMode)}</div>
+      <div class="field"><label>통계 범위</label>${seg('statRange', [[0, '전체 회차'], [100, '최근 100회'], [30, '최근 30회']], S.statRange)}</div>
+      <div class="field"><label>홀짝 비율 (홀:짝)</label>${seg('oddEven', [['any', '무관'], ['3:3', '3:3'], ['4:2', '4:2'], ['2:4', '2:4']], S.oddEven)}</div>
+      <div class="field"><label>번호 합계</label>${seg('sumMode', [['any', '무관'], ['normal', '보통 범위(100~175)']], S.sumMode)}</div>
+      <div class="field"><label>몇 세트 받을까요?</label>
+        <div class="stepper"><button data-act="minus">−</button><b>${S.sets}</b><button data-act="plus">+</button><span style="font-size:12px;color:var(--sub)">세트</span></div></div>
+    </div>
+  </section>`;
+}
+
+// ───────── 고정수·제외수 카드 ─────────
+function boardCard(): string {
+  const list = (m: Mark) => Object.keys(S.board).map(Number).filter((n) => S.board[n] === m).sort((a, b) => a - b);
+  const fixed = list('fix'), ex = list('ex');
+  const chips = (nums: number[], m: Mark) => nums.length
+    ? nums.map((n) => `<button class="nchip ${m}" data-unmark="${n}" title="빼기">${n}<span>✕</span></button>`).join('')
+    : '<span class="none">없음</span>';
+  const board = Array.from({ length: 45 }, (_, i) => i + 1)
+    .map((n) => `<button class="${S.board[n] ?? ''}" data-num="${n}">${n}</button>`).join('');
+  return `<section class="card">
+    <h2>고정수 · 제외수 <small>프로필마다 기억해요</small></h2>
+    <div class="mode-seg">
+      <button class="${S.boardMode === 'fix' ? 'on fix' : ''}" data-mode="fix"><b>꼭 넣을 번호</b><small>고정수 ${fixed.length}/${MAX_FIXED}</small></button>
+      <button class="${S.boardMode === 'ex' ? 'on ex' : ''}" data-mode="ex"><b>뺄 번호</b><small>제외수 ${ex.length}개</small></button>
+    </div>
+    <div class="picked"><span class="lbl">고정</span>${chips(fixed, 'fix')}</div>
+    <div class="picked"><span class="lbl">제외</span>${chips(ex, 'ex')}</div>
+    <div class="board">${board}</div>
+    <div class="board-foot"><span>${S.boardMode === 'fix' ? '누른 번호가 모든 세트에 들어가요' : '누른 번호는 추천에서 빠져요'}</span>${fixed.length + ex.length ? '<button class="link" data-act="clear-board">모두 지우기</button>' : ''}</div>
+  </section>`;
+}
+
+// ───────── 결과 카드 ─────────
+function resultCard(): string {
+  const nx = latest() ? nextDrawInfo(latest()) : null;
+  const head = `<h2>추천 번호 <small>${nx ? `제${nx.round}회 대상 · ${fmtDate(nx.date)} 추첨` : ''}</small></h2>`;
+  if (!S.results.length) return `<section class="card">${head}<div class="empty">조건을 고르고 <b>번호 뽑기</b>를 눌러 보세요.</div></section>`;
+  const rows = S.results.map((s, i) => {
+    const els = ELEMENTS.filter((e) => s.elements[e] > 0).sort((a, b) => s.elements[b] - s.elements[a]).slice(0, 2);
+    const on = S.savedIdx.includes(i);
+    return `<div class="set"><div class="no">${String.fromCharCode(65 + i)}</div>
+      <div class="balls">${s.numbers.map((n, j) => ball(n, `${S.animate ? 'anim' : ''} ${S.board[n] === 'fix' ? 'fixed' : ''}`, S.animate ? i * 160 + j * 80 : undefined)).join('')}</div>
+      <div class="tags">${els.map((e) => `<span class="tag">${e} 기운 ${s.elements[e]}개</span>`).join('')}<span class="tag">홀짝 ${s.odd}:${6 - s.odd}</span><span class="tag">합계 ${s.sum}</span></div>
+      <button class="star ${on ? 'on' : ''}" data-star="${i}" title="${on ? '저장됨' : '이 세트 저장'}" ${on ? 'disabled' : ''}>${on ? '★' : '☆'}</button></div>`;
+  });
+  const allSaved = S.savedIdx.length === S.results.length;
+  return `<section class="card" id="resultCard">${head}<p class="desc">마음에 드는 세트만 ☆를 눌러 저장할 수 있어요.</p><div class="sets">${rows.join('')}</div>
+    <div class="odds">이 ${S.results.length}세트 중 하나라도 <b>5등 이상</b>일 확률 약 <b>${pct(1 - (1 - THEORY.anyWin) ** S.results.length)}</b> · 1등 확률 약 <b>${fmtOdds(S.results.length / THEORY.total)}</b></div>
+    <div class="actions"><button class="btn2 primary" data-act="save" ${allSaved ? 'disabled' : ''}>${allSaved ? '모두 저장됨 ✓' : '모두 저장'}</button><button class="btn2" data-act="copy">복사하기</button></div>
+  </section>`;
+}
+
+// ───────── 이번 주 운명 번호 ─────────
+function fortuneCard(): string {
+  if (!S.profile || !latest()) return '';
+  const nx = nextDrawInfo(latest());
+  const f = fortuneNumbers(computeSaju(S.profile.birth), nx.round);
+  const head = `<h2>이번 주 운명 번호 <small>제${nx.round}회 · ${fmtDate(nx.date)} 추첨</small></h2>`;
+  if (!S.fortuneOpen)
+    return `<section class="card fortune">${head}
+      <p class="desc">내 사주 여덟 글자와 이번 회차로 정해지는 단 한 세트예요. 이번 주에는 몇 번을 열어도 같은 번호가 나와요.</p>
+      <button class="go" data-act="fortune-open" style="margin-top:0">운명 번호 열어 보기</button></section>`;
+  const name = S.profile.name;
+  const saved = store.history(S.profile).some((h) => h.round === nx.round && h.sets.some((s) => s.join() === f.numbers.join()));
+  const els = ELEMENTS.filter((e) => f.elements[e] > 0).sort((a, b) => f.elements[b] - f.elements[a]);
+  const anim = S.fortuneAnim;
+  S.fortuneAnim = false;
+  return `<section class="card fortune">${head}
+    <div class="fortune-balls">${f.numbers.map((n, j) => ball(n, anim ? 'anim big' : 'big', anim ? j * 140 : undefined)).join('')}</div>
+    <div class="tags fortune-tags">${els.map((e) => `<span class="tag">${e} 기운 ${f.elements[e]}개</span>`).join('')}</div>
+    <p class="desc" style="margin:12px 0 0">${esc(name)}님의 사주와 제${nx.round}회로 정해진 번호예요. 다음 주에는 새 번호가 나와요. 재미로 즐겨 주세요.</p>
+    <div class="actions"><button class="btn2 primary" data-act="fortune-save" ${saved ? 'disabled' : ''}>${saved ? '저장됨 ✓' : '기록에 저장'}</button><button class="btn2" data-act="fortune-copy">복사하기</button></div>
+  </section>`;
+}
+
+// ───────── 기록 카드 ─────────
+function historyCard(): string {
+  const list = S.profile ? store.history(S.profile) : [];
+  const byRound = new Map(S.draws.map((d) => [d.round, d]));
+  const body = list.length
+    ? `<div class="hist">${list.slice(0, 20).map((h) => {
+        const d = byRound.get(h.round);
+        const rows = h.sets.map((nums) => {
+          if (!d) return `<div class="hist-row">${nums.map((n) => ball(n, 'sm')).join('')}</div>`;
+          const r = checkTicket(nums, d);
+          return `<div class="hist-row">${nums.map((n) => ball(n, `sm ${d.numbers.includes(n) || (n === d.bonus && r.rank === 2) ? '' : 'miss'}`)).join('')}
+            <span class="rank ${r.rank ? 'win' : 'lose'}">${r.rank ? `${r.rank}등!` : `${r.matched.length}개 맞음`}</span></div>`;
+        });
+        return `<div class="hist-item"><div class="hist-head"><span><b>제${h.round}회</b> · ${esc(h.profileName)}</span>
+          <span class="meta">${d ? `당첨번호 ${d.numbers.join(' ')} + ${d.bonus}` : '추첨 전'} <button class="del" data-del="${h.id}">삭제</button></span></div>${rows.join('')}</div>`;
+      }).join('')}</div>`
+    : `<div class="empty">추천 번호를 저장하면 여기에 모이고,<br>추첨이 끝나면 자동으로 맞춰 봐요.</div>`;
+  return `<section class="card"><h2>저장한 번호 <small>추첨 후 자동 맞춰 보기</small></h2>${body}</section>`;
+}
+
+// ───────── 내 번호 (직접 등록) ─────────
+function myNumbersCard(): string {
+  if (!S.profile) return '';
+  const list = store.myNumbers(S.profile.id);
+  const l = latest();
+  const rows = list.map((m) => {
+    const r = l ? checkTicket(m.numbers, l) : null;
+    const tally = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 } as Record<number, number>;
+    for (const d of S.draws) { const x = checkTicket(m.numbers, d); if (x.rank) tally[x.rank]++; }
+    const ever = ([1, 2, 3, 4, 5] as const).filter((k) => tally[k]).map((k) => `${k}등 ${tally[k]}번`).join(' · ') || '당첨 없음';
+    return `<div class="hist-item"><div class="hist-head"><span><b>${esc(m.label || '내 번호')}</b></span><button class="del" data-mydel="${m.id}">삭제</button></div>
+      <div class="hist-row">${m.numbers.map((n) => ball(n, `sm ${r && !l!.numbers.includes(n) && !(n === l!.bonus && r.rank === 2) ? 'miss' : ''}`)).join('')}
+        ${r ? `<span class="rank ${r.rank ? 'win' : 'lose'}">제${l!.round}회 ${r.rank ? `${r.rank}등!` : `${r.matched.length}개`}</span>` : ''}</div>
+      <div class="ever">1회부터 매주 샀다면: ${ever}</div></div>`;
+  }).join('');
+  return `<section class="card"><h2>내 번호 등록 <small>매주 사는 번호를 넣어 두세요</small></h2>
+    <form class="my-form" id="myForm">
+      <input type="text" name="label" maxlength="16" placeholder="이름 (예: 매주 자동)">
+      <input type="text" name="nums" inputmode="numeric" placeholder="번호 6개 (예: 3 8 17 22 31 45)" required>
+      <button class="btn2 primary" type="submit">등록</button>
+    </form>
+    ${S.myError ? `<div class="error" style="text-align:left">${esc(S.myError)}</div>` : ''}
+    ${list.length ? `<div class="hist" style="margin-top:14px">${rows}</div>` : '<div class="empty">등록한 번호는 최신 회차와 자동으로 맞춰 보고,<br>1회부터 샀다면 몇 번 당첨됐을지도 알려 줘요.</div>'}
+  </section>`;
+}
+
+// ───────── 시뮬레이션 카드 ─────────
+const pct = (x: number) => `${(x * 100).toFixed(x < 0.1 ? 2 : 1)}%`;
+const fmtOdds = (p: number) => `${Math.round(1 / p).toLocaleString()}분의 1`;
+
+function backtestCard(): string {
+  const head = `<h2>회차별 시뮬레이션 <small>지금 조건으로 지난 회차에 샀다면?</small></h2>
+    <p class="desc">각 회차마다 <b>그 회차 추첨 전 기록만</b> 보고 지금 조건(사주·통계 비중, 홀짝 등)으로 ${S.sets}세트를 뽑아 실제 당첨번호와 맞춰 봐요. 같은 장수를 완전 무작위로 산 경우, 그리고 수학적 이론값과 나란히 비교해요.</p>
+    <div class="bt-ctrl">${seg('btRange', [[100, '최근 100회'], [300, '최근 300회'], [0, `전체 ${Math.max(0, S.draws.length - 1)}회`]], S.btRange)}
+      <button class="btn2 primary" data-act="backtest" ${S.profile ? '' : 'disabled'} style="flex:none;padding:9px 18px">시뮬레이션 실행</button></div>
+    ${S.btError ? `<div class="error">${esc(S.btError)}</div>` : ''}`;
+  const r = S.bt;
+  if (!r) return `<section class="card">${head}</section>`;
+  const exp = (k: 1 | 2 | 3 | 4 | 5) => r.mine.tickets * THEORY.rankProb[k];
+  const fmtExp = (x: number) => (x < 0.01 ? x.toExponential(1).replace('e-', '×10⁻') : x.toFixed(x < 10 ? 2 : 0));
+  const prize = { 1: '1등 (6개)', 2: '2등 (5개+보너스)', 3: '3등 (5개)', 4: '4등 (4개)', 5: '5등 (3개)' } as const;
+  const rows = ([1, 2, 3, 4, 5] as const).map((k) => `<tr><td>${prize[k]}</td><td><b>${r.mine.rankCounts[k]}</b></td><td>${r.random.rankCounts[k]}</td><td>${fmtExp(exp(k))}</td></tr>`).join('');
+  const b = r.mine.best;
+  const verdict = Math.abs(r.mine.winRate - THEORY.anyWin) < 0.01
+    ? '내 방식, 무작위, 이론값이 거의 같아요. 로또가 무작위라서 어떤 방법으로 골라도 장기적으로는 같은 확률에 모여요.'
+    : '차이가 조금 보이지만, 표본이 적을 때 생기는 우연의 흔들림 범위예요. 회차를 늘리면 이론값에 가까워져요.';
+  return `<section class="card">${head}
+    <div class="bt-sum">
+      <div><span>시험한 회차</span><b>${r.fromRound}~${r.toRound}회</b><small>${r.rounds}회 × ${S.sets}세트 = ${r.mine.tickets.toLocaleString()}장</small></div>
+      <div><span>한 장 평균 맞힌 개수</span><b>${r.mine.avgMatched.toFixed(3)}개</b><small>무작위 ${r.random.avgMatched.toFixed(3)} · 이론 ${THEORY.avgMatched.toFixed(3)}</small></div>
+      <div><span>5등 이상 비율</span><b>${pct(r.mine.winRate)}</b><small>무작위 ${pct(r.random.winRate)} · 이론 ${pct(THEORY.anyWin)}</small></div>
+    </div>
+    <table class="bt-table"><thead><tr><th>등수</th><th>내 방식</th><th>무작위</th><th>이론 기대</th></tr></thead><tbody>${rows}</tbody></table>
+    ${b ? `<div class="bt-best">가장 잘 맞은 기록: <b>제${b.round}회</b> ${b.numbers.map((n) => ball(n, 'sm')).join('')} → ${b.matched}개${b.rank ? ` (${b.rank}등)` : ''}</div>` : ''}
+    <div class="daymaster" style="margin-top:12px">${verdict}</div>
+  </section>`;
+}
+
+// ───────── 통계 카드 ─────────
+function statDraws() {
+  return S.statRange ? S.draws.slice(-S.statRange) : S.draws;
+}
+
+function statCard(): string {
+  const ds = statDraws();
+  const freq = Array(46).fill(0);
+  for (const d of ds) for (const n of d.numbers) freq[n]++;
+  const vals = freq.slice(1);
+  const min = Math.min(...vals), max = Math.max(...vals);
+  const cells = vals.map((f, i) => {
+    const h = max === min ? 50 : Math.round(8 + ((f - min) / (max - min)) * 82);
+    return `<div class="${h > 55 ? 'hi' : ''}" style="--h:${h}" title="${i + 1}번: ${f}회">${i + 1}</div>`;
+  });
+  const range = ds.length ? `${ds[0].round}~${ds[ds.length - 1].round}회` : '';
+  return `<section class="card"><h2>${range} 번호별 출현 <small>진할수록 자주 나옴 · 숫자에 마우스를 올리면 횟수</small></h2>
+    <div class="heat">${cells.join('')}</div><div class="legend"><span>적게 나옴 (${min}회)</span><span>많이 나옴 (${max}회)</span></div></section>`;
+}
+
+// ───────── 전체 그리기 ─────────
+function render() {
+  const profiles = store.profiles();
+  const l = latest();
+  $app.innerHTML = `<div class="wrap">
+    <header>
+      <div class="brand"><div class="seal">命</div><div><h1>사주 로또</h1><p>나의 사주와 ${S.draws.length.toLocaleString()}회의 기록으로 만드는 나만의 번호</p></div></div>
+      <div class="hdr-right">
+        ${l ? `<button class="chip" data-act="refresh" title="새 회차 확인">최신 <b>제${l.round}회</b> ${fmtDate(l.date)} · ${l.numbers.join(' ')} + ${l.bonus} ↻</button>` : ''}
+        <span class="chip">👤 <select id="profileSel">${profiles.map((p) => `<option value="${p.id}" ${p.id === S.profile?.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}<option value="__new">+ 새 프로필</option></select></span>
+        <button class="chip" data-act="theme" title="화면 밝기">${document.documentElement.dataset.theme === 'dark' ? '☀️' : '🌙'}</button>
+      </div>
+    </header>
+    <nav class="tabs">${TABS.map(([k, label, icon]) => `<button class="${S.tab === k ? 'on' : ''}" data-tab="${k}"><svg viewBox="0 0 24 24">${icon}</svg><span>${label}</span></button>`).join('')}</nav>
+    ${tabBody()}
+    <p class="notice">로또는 매 회차 무작위로 추첨되어 어떤 번호 조합이든 1등 확률은 똑같이 약 814만분의 1이에요.<br>이 프로그램은 사주와 기록으로 <b>나만의 의미 있는 번호</b>를 만드는 재미를 위한 도구입니다.</p>
+  </div>`;
+  S.animate = false;
+  if (S.profile) store.saveSettings(S.profile.id, currentSettings());
+}
+
+function tabBody(): string {
+  const grid = (a: string, b: string, cls = '') => `<div class="grid ${cls}"><div class="stack">${a}</div><div class="stack">${b}</div></div>`;
+  switch (S.tab) {
+    case 'today': return grid(sajuCard(S.profile), fortuneCard() || '');
+    case 'pick': return `${grid(controlCard() + boardCard(), resultCard(), 'even')}
+      <div class="go-bar"><button class="go" data-act="go" ${S.profile ? '' : 'disabled'}>${S.profile ? (S.results.length ? '다시 뽑기' : '번호 뽑기') : '먼저 생년월일을 입력해 주세요'}</button>
+      ${S.error ? `<div class="error">${esc(S.error)}</div>` : ''}</div>`;
+    case 'history': return grid(myNumbersCard(), historyCard(), 'even');
+    case 'analysis': return grid(backtestCard(), statCard(), 'even');
+  }
+}
+
+function goTab(t: Tab) {
+  if (S.tab === t) return;
+  S.tab = t;
+  history.replaceState(null, '', `#${t}`);
+  render();
+  window.scrollTo({ top: 0 });
+}
+
+// ───────── 동작 ─────────
+function currentOptions() {
+  return {
+    sajuRatio: S.sajuRatio / 100,
+    statMode: S.statMode,
+    fixed: Object.keys(S.board).filter((k) => S.board[+k] === 'fix').map(Number),
+    excluded: Object.keys(S.board).filter((k) => S.board[+k] === 'ex').map(Number),
+    oddEven: S.oddEven,
+    sumRange: S.sumMode === 'normal' ? ([100, 175] as [number, number]) : undefined,
+    sets: S.sets,
+  };
+}
+
+function runBacktest() {
+  if (!S.profile) return;
+  try {
+    S.bt = backtest({
+      draws: S.draws,
+      lastRounds: S.btRange || S.draws.length - 1,
+      statRange: S.statRange || undefined,
+      options: currentOptions(),
+      elementCount: computeSaju(S.profile.birth).elementCount,
+    });
+    S.btError = '';
+  } catch (e) {
+    S.btError = (e as Error).message;
+  }
+  render();
+}
+
+function generate() {
+  if (!S.profile) return;
+  try {
+    const s = computeSaju(S.profile.birth);
+    S.results = recommend(currentOptions(), statDraws(), s.elementCount);
+    S.error = '';
+    S.animate = true;
+    S.savedIdx = [];
+  } catch (e) {
+    S.error = (e as Error).message;
+  }
+  render();
+  if (!S.error && window.innerWidth < 920) document.getElementById('resultCard')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+async function fetchRound(round?: number): Promise<Draw> {
+  const res = await fetch(drawUrl('/dh', round));
+  const d = parseDrawResponse(await res.json());
+  if (!d) throw new Error('아직 없는 회차');
+  return d;
+}
+
+function addDraws(added: Draw[]) {
+  const have = new Set(S.draws.map((d) => d.round));
+  const fresh = added.filter((d) => !have.has(d.round) && (have.add(d.round), true));
+  if (!fresh.length) return;
+  const saved = new Set(store.extraDraws().map((d) => d.round));
+  store.saveExtraDraws([...store.extraDraws(), ...fresh.filter((d) => !saved.has(d.round))]);
+  S.draws = [...S.draws, ...fresh].sort((a, b) => a.round - b.round);
+}
+
+/** 앱을 켤 때: 지난 토요일 추첨 결과가 빠져 있으면 알아서 받아온다 */
+async function autoSync() {
+  const l = latest();
+  if (!l) return;
+  const added = await syncMissing(l, new Date(), (r) => fetchRound(r));
+  if (!added.length) return;
+  addDraws(added);
+  toast(`새 회차를 받아왔어요 (제${added[added.length - 1].round}회까지)`);
+  render();
+}
+
+async function refreshDraws() {
+  toast('새 회차를 확인하고 있어요…');
+  try {
+    const newest = await fetchRound();
+    const have = latest()?.round ?? 0;
+    if (newest.round <= have) return toast(`이미 최신이에요 (제${have}회)`);
+    const added: Draw[] = [];
+    for (let r = have + 1; r < newest.round; r++) added.push(await fetchRound(r));
+    added.push(newest);
+    addDraws(added);
+    toast(`제${newest.round}회까지 추가했어요`);
+    render();
+  } catch {
+    toast('새 회차를 받지 못했어요. 인터넷 연결을 확인하고 잠시 뒤 다시 눌러 주세요.');
+  }
+}
+
+function copyResults() {
+  const nx = latest() ? nextDrawInfo(latest()) : null;
+  const text = [`사주 로또 추천 번호${nx ? ` (제${nx.round}회)` : ''}`, ...S.results.map((s, i) => `${String.fromCharCode(65 + i)}: ${s.numbers.join(' ')}`)].join('\n');
+  navigator.clipboard.writeText(text).then(() => toast('복사했어요'), () => toast('복사하지 못했어요'));
+}
+
+// ───────── 프로필 창 ─────────
+function openProfileModal(p?: Profile) {
+  if (document.querySelector('.modal-bg')) return;
+  const b: Partial<BirthInput> = p?.birth ?? { calendar: 'solar' };
+  const bg = document.createElement('div');
+  bg.className = 'modal-bg';
+  bg.innerHTML = `<div class="modal">
+    <h3>${p ? '프로필 수정' : '새 프로필'}</h3>
+    <p class="desc">생년월일과 태어난 시간으로 사주팔자를 계산해요. 정보는 이 기기 안에만 저장돼요.</p>
+    <form class="form">
+      <div><label>이름</label><input type="text" name="name" maxlength="20" required value="${esc(p?.name ?? '')}" placeholder="예: 홍길동"></div>
+      <div><label>양력 / 음력</label>${seg('cal', [['solar', '양력'], ['lunar', '음력']], b.calendar ?? 'solar')}</div>
+      <label class="check" id="leapWrap" style="${b.calendar === 'lunar' ? '' : 'display:none'}"><input type="checkbox" name="leap" ${b.leapMonth ? 'checked' : ''}> 윤달</label>
+      <div><label>생년월일</label>
+        <input type="text" name="date" inputmode="numeric" autocomplete="off" required placeholder="예: 19850315 또는 1985.3.15" value="${b.year ? `${b.year}.${b.month}.${b.day}` : ''}">
+        <div class="hint" id="dateHint"></div></div>
+      <div id="timeWrap"><label>태어난 시간 (한국 시계 기준)</label>
+        <input type="text" name="time" autocomplete="off" placeholder="예: 0930, 15:20, 오후 3시 20분" value="${b.hour !== undefined ? `${b.hour}:${String(b.minute ?? 0).padStart(2, '0')}` : ''}">
+        <div class="hint" id="timeHint"></div>
+        <label style="margin-top:10px">정확한 시간을 모르면 대략의 시간대를 눌러 주세요</label>
+        <div class="slots">${BRANCH_SLOTS.map((t, i) => `<button type="button" data-slot="${i}"><b>${t.name}</b><small>${t.animal}</small><small>${String(t.from).padStart(2, '0')}:30~${String(t.to).padStart(2, '0')}:30</small></button>`).join('')}</div></div>
+      <label class="check"><input type="checkbox" name="noTime" ${p && b.hour === undefined ? 'checked' : ''}> 태어난 시간을 몰라요</label>
+      <div><label>태어난 곳 (지역마다 해 뜨는 시각이 달라 시간을 보정해요)</label><select name="place">${(Object.keys(PLACES) as PlaceKey[]).map((k) => `<option value="${k}" ${(b.place ?? 'seoul') === k ? 'selected' : ''}>${PLACES[k].name}</option>`).join('')}</select></div>
+      <div><label>밤 11시~자정 사이에 태어났다면</label><select name="ziSect">
+        <option value="next" ${b.ziSect !== 'same' ? 'selected' : ''}>다음 날로 보기 (많이 쓰는 방식)</option>
+        <option value="same" ${b.ziSect === 'same' ? 'selected' : ''}>그날로 보기 (야자시)</option></select></div>
+      <div class="error" id="formErr"></div>
+      <div class="actions">
+        ${p ? '<button type="button" class="btn2" data-m="delete" style="flex:none;color:var(--danger)">삭제</button>' : ''}
+        <button type="button" class="btn2" data-m="cancel">취소</button>
+        <button type="submit" class="btn2 primary">저장</button>
+      </div>
+    </form></div>`;
+  document.body.appendChild(bg);
+  const form = bg.querySelector('form')!;
+  let cal: 'solar' | 'lunar' = b.calendar ?? 'solar';
+  const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') close(); };
+  const close = () => { bg.remove(); document.removeEventListener('keydown', onKey); };
+  document.addEventListener('keydown', onKey);
+
+  bg.addEventListener('click', (e) => {
+    const t = e.target as HTMLElement;
+    if (t === bg || t.dataset.m === 'cancel') return close();
+    if (t.dataset.m === 'delete' && p && confirm(`'${p.name}' 프로필을 지울까요?`)) {
+      store.deleteProfile(p.id);
+      setProfile(store.profiles()[0] ?? null);
+      close();
+      render();
+    }
+    if (t.dataset.seg === 'cal') {
+      cal = t.dataset.val as 'solar' | 'lunar';
+      bg.querySelectorAll('[data-seg=cal]').forEach((x) => x.classList.toggle('on', x === t));
+      (bg.querySelector('#leapWrap') as HTMLElement).style.display = cal === 'lunar' ? '' : 'none';
+      updateHints();
+    }
+    const slot = t.closest<HTMLElement>('[data-slot]');
+    if (slot) {
+      const base = baseBirth();
+      if (!base) {
+        hint('#dateHint', '시간대를 고르려면 생년월일을 먼저 넣어 주세요.', true);
+        return (form.elements.namedItem('date') as HTMLInputElement).focus();
+      }
+      const hm = wallTimeForBranch(Number(slot.dataset.slot), base);
+      (form.elements.namedItem('time') as HTMLInputElement).value = `${hm.hour}:${String(hm.minute).padStart(2, '0')}`;
+      (form.elements.namedItem('noTime') as HTMLInputElement).checked = false;
+      updateHints(`${BRANCH_SLOTS[Number(slot.dataset.slot)].name} 한가운데 시각으로 넣었어요.`);
+    }
+  });
+
+  const inputOf = (n: string) => form.elements.namedItem(n) as HTMLInputElement;
+  const hint = (sel: string, text: string, bad = false) => {
+    const el = bg.querySelector(sel) as HTMLElement;
+    el.textContent = text;
+    el.classList.toggle('bad', bad);
+  };
+  /** 지금 입력된 날짜·지역 (시간 제외). 날짜를 못 읽으면 null */
+  const baseBirth = () => {
+    const d = parseDate(inputOf('date').value, new Date().getFullYear(), cal);
+    if (!d) return null;
+    return {
+      calendar: cal, ...d,
+      leapMonth: cal === 'lunar' && inputOf('leap').checked ? true : undefined,
+      place: ((form.elements.namedItem('place') as HTMLSelectElement).value as PlaceKey) || 'seoul',
+      ziSect: (form.elements.namedItem('ziSect') as HTMLSelectElement).value === 'same' ? ('same' as const) : undefined,
+    };
+  };
+  const WEEK = '일월화수목금토';
+  function updateHints(extra = '') {
+    const dv = inputOf('date').value.trim();
+    const base = baseBirth();
+    if (!dv) hint('#dateHint', '');
+    else if (!base) hint('#dateHint', '없는 날짜이거나 읽지 못했어요. 19850315처럼 8자리로 넣어 보세요.', true);
+    else hint('#dateHint', `${cal === 'lunar' ? '음력 ' : ''}${base.year}년 ${base.month}월 ${base.day}일${cal === 'solar' ? ` ${WEEK[new Date(Date.UTC(base.year, base.month - 1, base.day)).getUTCDay()]}요일` : ''}${base.leapMonth ? ' (윤달)' : ''}`);
+
+    const noTime = inputOf('noTime').checked;
+    (bg.querySelector('#timeWrap') as HTMLElement).classList.toggle('off', noTime);
+    const tv = inputOf('time').value.trim();
+    const tm = tv ? parseTime(tv) : null;
+    let branch = '';
+    if (base && tm) {
+      try { branch = computeSaju({ ...base, ...tm }).pillars[3].branch; } catch { /* 음력 날짜 오류는 저장할 때 알려 준다 */ }
+    }
+    bg.querySelectorAll<HTMLElement>('[data-slot]').forEach((x) => x.classList.toggle('on', !noTime && BRANCH_SLOTS[Number(x.dataset.slot)].hanja === branch));
+    if (noTime || !tv) hint('#timeHint', noTime ? '시간 없이 년·월·일주만 계산해요.' : '');
+    else if (!tm) hint('#timeHint', '시간을 읽지 못했어요. 0930이나 오후 3시 20분처럼 넣어 보세요.', true);
+    else {
+      const slot = BRANCH_SLOTS.find((x) => x.hanja === branch);
+      hint('#timeHint', `${tm.hour < 12 ? '오전' : '오후'} ${tm.hour % 12 || 12}시 ${tm.minute}분${slot ? ` → ${slot.name}(${slot.animal})` : ''}${extra ? ` · ${extra}` : ''}`);
+    }
+  }
+  form.addEventListener('input', () => updateHints());
+  form.addEventListener('change', () => updateHints());
+  updateHints();
+  setTimeout(() => inputOf(p ? 'date' : 'name').focus(), 0);
+
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const f = new FormData(form);
+    const err = bg.querySelector('#formErr')!;
+    const base = baseBirth();
+    if (!base) { err.textContent = '생년월일을 읽지 못했어요. 19850315처럼 넣어 주세요.'; return; }
+    const noTime = f.get('noTime') === 'on' || !String(f.get('time') ?? '').trim();
+    const tm = noTime ? null : parseTime(String(f.get('time')));
+    if (!noTime && !tm) { err.textContent = '태어난 시간을 읽지 못했어요. 모르면 "태어난 시간을 몰라요"를 눌러 주세요.'; return; }
+    const birth: BirthInput = { ...base, hour: tm?.hour, minute: tm?.minute };
+    try {
+      computeSaju(birth); // 음력 날짜가 잘못되면 여기서 오류
+    } catch {
+      err.textContent = '날짜를 계산할 수 없어요. 음력 날짜와 윤달 여부를 확인해 주세요.';
+      return;
+    }
+    const saved = store.saveProfile({ id: p?.id, name: String(f.get('name')).trim() || '이름 없음', birth });
+    if (saved.id === S.profile?.id) { S.profile = saved; clearResults(); } else setProfile(saved);
+    close();
+    render();
+  });
+}
+
+// ───────── 이벤트 ─────────
+$app.addEventListener('click', (e) => {
+  const t = (e.target as HTMLElement).closest('button') as HTMLButtonElement | null;
+  if (!t) return;
+  if (t.dataset.tab) return goTab(t.dataset.tab as Tab);
+  if (t.dataset.num) {
+    const r = toggleBoard(S.board, Number(t.dataset.num), S.boardMode);
+    if (r.error) return toast(r.error);
+    S.board = r.board;
+    return render();
+  }
+  if (t.dataset.mode) { S.boardMode = t.dataset.mode as Mark; return render(); }
+  if (t.dataset.unmark) { delete S.board[Number(t.dataset.unmark)]; return render(); }
+  if (t.dataset.star) {
+    const i = Number(t.dataset.star);
+    if (!S.profile || !latest() || S.savedIdx.includes(i)) return;
+    store.addHistory({ profileId: S.profile.id, profileName: S.profile.name, round: nextDrawInfo(latest()).round, sets: [S.results[i].numbers] });
+    S.savedIdx = [...S.savedIdx, i];
+    toast(`${String.fromCharCode(65 + i)}세트를 저장했어요`);
+    return render();
+  }
+  if (t.dataset.mydel && S.profile) { store.deleteMyNumber(S.profile.id, t.dataset.mydel); return render(); }
+  if (t.dataset.seg) {
+    const v = t.dataset.val!;
+    if (t.dataset.seg === 'statMode') S.statMode = v as StatMode;
+    if (t.dataset.seg === 'statRange') S.statRange = Number(v);
+    if (t.dataset.seg === 'oddEven') S.oddEven = v as OddEven;
+    if (t.dataset.seg === 'sumMode') S.sumMode = v as 'any' | 'normal';
+    if (t.dataset.seg === 'btRange') S.btRange = Number(v);
+    return render();
+  }
+  if (t.dataset.del) {
+    store.deleteHistory(t.dataset.del);
+    return render();
+  }
+  switch (t.dataset.act) {
+    case 'fortune-open': S.fortuneOpen = true; S.fortuneAnim = true; return render();
+    case 'fortune-save':
+    case 'fortune-copy': {
+      if (!S.profile || !latest()) return;
+      const r = nextDrawInfo(latest()).round;
+      const nums = fortuneNumbers(computeSaju(S.profile.birth), r).numbers;
+      if (t.dataset.act === 'fortune-copy') {
+        void navigator.clipboard.writeText(`제${r}회 운명 번호: ${nums.join(' ')}`).then(() => toast('복사했어요'));
+        return;
+      }
+      store.addHistory({ profileId: S.profile.id, profileName: S.profile.name, round: r, sets: [nums] });
+      toast('운명 번호를 기록에 저장했어요');
+      return render();
+    }
+    case 'go': return generate();
+    case 'backtest': return runBacktest();
+    case 'plus': S.sets = Math.min(10, S.sets + 1); return render();
+    case 'minus': S.sets = Math.max(1, S.sets - 1); return render();
+    case 'clear-board': S.board = {}; return render();
+    case 'new-profile': return openProfileModal();
+    case 'edit-profile': return openProfileModal(S.profile ?? undefined);
+    case 'refresh': return void refreshDraws();
+    case 'copy': return copyResults();
+    case 'theme': {
+      const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+      applyTheme(next);
+      store.setTheme(next);
+      return render();
+    }
+    case 'save': {
+      if (!S.profile || !latest()) return;
+      const rest = S.results.map((_, i) => i).filter((i) => !S.savedIdx.includes(i));
+      if (!rest.length) return;
+      store.addHistory({ profileId: S.profile.id, profileName: S.profile.name, round: nextDrawInfo(latest()).round, sets: rest.map((i) => S.results[i].numbers) });
+      S.savedIdx = S.results.map((_, i) => i);
+      toast(`${rest.length}세트를 저장했어요 · 내 번호 탭에서 볼 수 있어요`);
+      return render();
+    }
+  }
+});
+
+$app.addEventListener('submit', (e) => {
+  const f = e.target as HTMLFormElement;
+  if (f.id !== 'myForm' || !S.profile) return;
+  e.preventDefault();
+  const d = new FormData(f);
+  const nums = String(d.get('nums')).split(/\D+/).filter(Boolean).map(Number);
+  try {
+    store.addMyNumber(S.profile.id, { label: String(d.get('label') ?? ''), numbers: nums });
+    S.myError = '';
+    toast('내 번호를 등록했어요');
+  } catch (x) {
+    S.myError = (x as Error).message;
+  }
+  render();
+});
+
+$app.addEventListener('input', (e) => {
+  const t = e.target as HTMLInputElement;
+  if (t.id === 'ratio') {
+    S.sajuRatio = Number(t.value);
+    document.getElementById('sajuP')!.textContent = String(S.sajuRatio);
+    document.getElementById('statP')!.textContent = String(100 - S.sajuRatio);
+    if (S.profile) store.saveSettings(S.profile.id, currentSettings());
+  }
+});
+
+$app.addEventListener('change', (e) => {
+  const t = e.target as HTMLSelectElement;
+  if (t.id !== 'profileSel') return;
+  if (t.value === '__new') { t.value = S.profile?.id ?? ''; return openProfileModal(); }
+  setProfile(store.profiles().find((p) => p.id === t.value) ?? null);
+  render();
+});
+
+function applyTheme(t: 'light' | 'dark') {
+  document.documentElement.dataset.theme = t;
+  document.querySelector('meta[name=theme-color]')?.setAttribute('content', t === 'dark' ? '#0f1116' : '#f2f4f7');
+}
+
+// ───────── 시작 ─────────
+async function init() {
+  applyTheme(store.theme());
+  const base: Draw[] = await fetch(`${import.meta.env.BASE_URL}draws.json`).then((r) => r.json()).catch(() => []);
+  const have = new Set(base.map((d) => d.round));
+  S.draws = [...base, ...store.extraDraws().filter((d) => !have.has(d.round))].sort((a, b) => a.round - b.round);
+  const profiles = store.profiles();
+  setProfile(profiles.find((p) => p.id === store.currentProfileId()) ?? profiles[0] ?? null);
+  const h = location.hash.slice(1) as Tab;
+  if (TABS.some(([k]) => k === h)) S.tab = h;
+  render();
+  if (!S.profile) openProfileModal();
+  void autoSync();
+}
+void init();
+

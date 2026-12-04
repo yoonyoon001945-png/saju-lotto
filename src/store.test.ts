@@ -1,0 +1,116 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import { createStore, type KV } from './store';
+
+function memoryKV(): KV {
+  const m = new Map<string, string>();
+  return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => void m.set(k, v) };
+}
+
+describe('store', () => {
+  let kv: KV;
+  beforeEach(() => { kv = memoryKV(); });
+
+  it('프로필을 저장하고 다시 열어도 남아 있다', () => {
+    const a = createStore(kv);
+    const p = a.saveProfile({ name: '엄마', birth: { calendar: 'lunar', year: 1960, month: 5, day: 3 } });
+    expect(createStore(kv).profiles()).toEqual([p]);
+  });
+
+  it('같은 id로 저장하면 수정, 삭제도 된다', () => {
+    const s = createStore(kv);
+    const p = s.saveProfile({ name: '나', birth: { calendar: 'solar', year: 1985, month: 3, day: 15 } });
+    s.saveProfile({ ...p, name: '나(수정)' });
+    expect(s.profiles().map((x) => x.name)).toEqual(['나(수정)']);
+    s.deleteProfile(p.id);
+    expect(s.profiles()).toEqual([]);
+  });
+
+  it('추천 기록은 최신 것이 먼저', () => {
+    const s = createStore(kv);
+    s.addHistory({ profileName: '나', round: 1253, sets: [[1, 2, 3, 4, 5, 6]] });
+    s.addHistory({ profileName: '나', round: 1254, sets: [[7, 8, 9, 10, 11, 12]] });
+    expect(s.history().map((h) => h.round)).toEqual([1254, 1253]);
+  });
+
+  it('저장된 값이 깨져 있으면 빈 목록으로 시작', () => {
+    kv.setItem('saju-lotto:profiles', '{깨짐');
+    expect(createStore(kv).profiles()).toEqual([]);
+  });
+});
+
+describe('프로필별 설정 기억', () => {
+  const kv = memoryKV();
+  const s = createStore(kv);
+  const mine = { sajuRatio: 70, statMode: 'hot' as const, statRange: 100, oddEven: '4:2' as const, sumMode: 'any' as const, sets: 3, fixed: [7, 23], excluded: [4] };
+
+  it('저장한 설정을 다음에 켜도 그대로 꺼낸다', () => {
+    s.saveSettings('a', mine);
+    expect(createStore(kv).settings('a')).toEqual(mine);
+  });
+
+  it('프로필마다 따로 기억하고, 처음 보는 프로필은 null', () => {
+    s.saveSettings('b', { ...mine, fixed: [1] });
+    expect(s.settings('a')!.fixed).toEqual([7, 23]);
+    expect(s.settings('b')!.fixed).toEqual([1]);
+    expect(s.settings('zzz')).toBeNull();
+  });
+
+  it('프로필을 지우면 그 설정과 내 번호도 지운다', () => {
+    const p = s.saveProfile({ name: '삭제', birth: { calendar: 'solar', year: 1990, month: 1, day: 1 } });
+    s.saveSettings(p.id, mine);
+    s.addMyNumber(p.id, { label: '매주', numbers: [1, 2, 3, 4, 5, 6] });
+    s.deleteProfile(p.id);
+    expect(s.settings(p.id)).toBeNull();
+    expect(s.myNumbers(p.id)).toEqual([]);
+  });
+});
+
+describe('내 번호 직접 등록', () => {
+  it('등록하면 작은 순으로 정리해 저장하고, 지울 수 있다', () => {
+    const s = createStore(memoryKV());
+    const n = s.addMyNumber('a', { label: '매주 사는 번호', numbers: [45, 3, 17, 8, 22, 31] });
+    expect(n.numbers).toEqual([3, 8, 17, 22, 31, 45]);
+    expect(s.myNumbers('a').map((x) => x.label)).toEqual(['매주 사는 번호']);
+    expect(s.myNumbers('b')).toEqual([]);
+    s.deleteMyNumber('a', n.id);
+    expect(s.myNumbers('a')).toEqual([]);
+  });
+
+  it('6개가 아니거나, 겹치거나, 1~45 밖이면 거절한다', () => {
+    const s = createStore(memoryKV());
+    expect(() => s.addMyNumber('a', { label: '', numbers: [1, 2, 3, 4, 5] })).toThrow('6개');
+    expect(() => s.addMyNumber('a', { label: '', numbers: [1, 1, 3, 4, 5, 6] })).toThrow('겹');
+    expect(() => s.addMyNumber('a', { label: '', numbers: [0, 2, 3, 4, 5, 6] })).toThrow('1~45');
+    expect(s.myNumbers('a')).toEqual([]);
+  });
+});
+
+describe('저장 기록은 프로필별', () => {
+  it('이름이 같아도 프로필이 다르면 섞이지 않고, 이름을 바꿔도 내 기록은 남는다', () => {
+    const s = createStore(memoryKV());
+    const a = s.saveProfile({ name: '민수', birth: { calendar: 'solar', year: 1990, month: 1, day: 1 } });
+    const b = s.saveProfile({ name: '민수', birth: { calendar: 'solar', year: 1991, month: 2, day: 2 } });
+    s.addHistory({ profileId: a.id, profileName: a.name, round: 1253, sets: [[1, 2, 3, 4, 5, 6]] });
+    s.addHistory({ profileId: b.id, profileName: b.name, round: 1253, sets: [[7, 8, 9, 10, 11, 12]] });
+    s.saveProfile({ ...a, name: '민수(형)' });
+    const renamed = s.profiles().find((p) => p.id === a.id)!;
+    expect(s.history(renamed).map((h) => h.sets[0][0])).toEqual([1]);
+    expect(s.history(b).map((h) => h.sets[0][0])).toEqual([7]);
+  });
+
+  it('예전 기록(프로필 id 없이 이름만 있는 것)은 이름으로 찾아 준다', () => {
+    const kv = memoryKV();
+    kv.setItem('saju-lotto:history', JSON.stringify([{ id: 'x', profileName: '엄마', round: 1200, createdAt: '2026-01-01', sets: [[1, 2, 3, 4, 5, 6]] }]));
+    const s = createStore(kv);
+    expect(s.history({ id: 'mom', name: '엄마' })).toHaveLength(1);
+    expect(s.history({ id: 'me', name: '나' })).toHaveLength(0);
+  });
+
+  it('프로필을 지우면 그 사람의 기록도 지운다', () => {
+    const s = createStore(memoryKV());
+    const a = s.saveProfile({ name: '나', birth: { calendar: 'solar', year: 1990, month: 1, day: 1 } });
+    s.addHistory({ profileId: a.id, profileName: a.name, round: 1253, sets: [[1, 2, 3, 4, 5, 6]] });
+    s.deleteProfile(a.id);
+    expect(s.history()).toEqual([]);
+  });
+});
