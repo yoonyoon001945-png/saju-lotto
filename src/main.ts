@@ -1,5 +1,5 @@
 import { computeSaju, ELEMENTS, type BirthInput, type Element, type Saju } from './saju';
-import { findPlace, regionOf, REGIONS } from './places';
+import { findPlace, placeLabel, regionOf, REGIONS, searchPlaces } from './places';
 import { drawUrl, nextDrawInfo, parseDrawResponse, type Draw } from './draws';
 import { checkTicket, recommend, type OddEven, type StatMode, type TicketSet } from './recommend';
 import { createStore, type Profile, type Settings } from './store';
@@ -119,7 +119,7 @@ function sajuCard(p: Profile | null): string {
   if (!p) return `<section class="card"><h2>나의 사주팔자</h2><div class="empty">아직 프로필이 없어요.<br><button class="btn2 primary" data-act="new-profile" style="margin-top:12px;flex:none;padding:10px 18px">생년월일 입력하기</button></div></section>`;
   const s = computeSaju(p.birth);
   const b = p.birth;
-  const birthText = `${b.calendar === 'solar' ? '양력' : `음력${b.leapMonth ? '(윤달)' : ''}`} ${b.year}년 ${b.month}월 ${b.day}일 ${b.hour !== undefined ? `${String(b.hour).padStart(2, '0')}:${String(b.minute ?? 0).padStart(2, '0')}` : '· 시간 모름'}`;
+  const birthText = `${b.calendar === 'solar' ? '양력' : `음력${b.leapMonth ? '(윤달)' : ''}`} ${b.year}년 ${b.month}월 ${b.day}일 ${b.hour !== undefined ? `${String(b.hour).padStart(2, '0')}:${String(b.minute ?? 0).padStart(2, '0')} · ${placeLabel(findPlace(b.place))} 출생` : '· 시간 모름'}`;
   // 전통 순서: 오른쪽부터 년·월·일·시 → 화면에는 시·일·월·년
   const order = [...s.pillars].reverse();
   const cells = (s.pillars.length === 3 ? [`<div class="pillar unknown"><div class="lbl">시주</div><div class="glyph">?<span>모름</span></div><div class="glyph">?<span>모름</span></div></div>`] : []).concat(
@@ -537,6 +537,8 @@ function openProfileModal(p?: Profile) {
         <div class="slots">${BRANCH_SLOTS.map((t, i) => `<button type="button" data-slot="${i}"><b>${t.name}</b><small>${t.animal}</small><small>${String(t.from).padStart(2, '0')}:30~${String(t.to).padStart(2, '0')}:30</small></button>`).join('')}</div></div>
       <label class="check"><input type="checkbox" name="noTime" ${p && b.hour === undefined ? 'checked' : ''}> 태어난 시간을 몰라요</label>
       <div><label>태어난 곳 (지역마다 해 뜨는 시각이 달라 시간을 보정해요)</label>
+        <input type="search" name="placeQuery" autocomplete="off" placeholder="찾기: 시·군 이름 (예: 울릉, 고성, 평양)">
+        <div class="place-hits" id="placeHits"></div>
         <div class="place-row"><select name="region" aria-label="시·도">${REGIONS.map((r) => `<option ${r.name === regionOf(place0) ? 'selected' : ''}>${r.name}</option>`).join('')}</select>
         <select name="place" aria-label="시·군">${placeOptions(regionOf(place0), place0.id)}</select></div></div>
       <div><label>밤 11시~자정 사이에 태어났다면</label><select name="ziSect">
@@ -556,8 +558,33 @@ function openProfileModal(p?: Profile) {
   const close = () => { bg.remove(); document.removeEventListener('keydown', onKey); };
   document.addEventListener('keydown', onKey);
 
+  const placeSel = form.elements.namedItem('place') as HTMLSelectElement;
+  const regionSel = form.elements.namedItem('region') as HTMLSelectElement;
+  const hits = bg.querySelector<HTMLElement>('#placeHits')!;
+  (form.elements.namedItem('placeQuery') as HTMLInputElement).addEventListener('input', (e) => {
+    const q = (e.target as HTMLInputElement).value;
+    const found = searchPlaces(q);
+    hits.innerHTML = q.trim() && !found.length ? '<span class="hint">찾는 곳이 없어요. 가장 가까운 시·군을 골라 주세요.</span>'
+      : found.map((x) => `<button type="button" class="chip" data-place="${x.id}">${placeLabel(x)}</button>`).join('');
+  });
+  // 찾기 칸에서 Enter: 저장하지 말고 첫 번째 결과를 고른다
+  (form.elements.namedItem('placeQuery') as HTMLInputElement).addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    hits.querySelector<HTMLElement>('[data-place]')?.click();
+  });
   bg.addEventListener('click', (e) => {
     const t = e.target as HTMLElement;
+    const hit =t.closest<HTMLElement>('[data-place]');
+    if (hit) {
+      const pl = findPlace(hit.dataset.place);
+      regionSel.value = regionOf(pl);
+      placeSel.innerHTML = placeOptions(regionOf(pl), pl.id);
+      hits.innerHTML = '';
+      (form.elements.namedItem('placeQuery') as HTMLInputElement).value = '';
+      updateHints();
+      return;
+    }
     if (t === bg || t.dataset.m === 'cancel') return close();
     if (t.dataset.m === 'delete' && p && confirm(`'${p.name}' 프로필을 지울까요?`)) {
       store.deleteProfile(p.id);
@@ -629,7 +656,7 @@ function openProfileModal(p?: Profile) {
   form.addEventListener('input', () => updateHints());
   form.addEventListener('change', (e) => {
     const t = e.target as HTMLSelectElement;
-    if (t.name === 'region') (form.elements.namedItem('place') as HTMLSelectElement).innerHTML = placeOptions(t.value, '');
+    if (t.name === 'region') placeSel.innerHTML = placeOptions(t.value, '');
     updateHints();
   });
   updateHints();

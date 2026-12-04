@@ -1,9 +1,16 @@
 /**
- * 태어난 곳 목록: 17개 시·도와 그 아래 시·군 (시·군청 자리의 경도).
+ * 태어난 곳 목록: 17개 시·도와 그 아래 시·군 (시·군청 자리의 경도), 그리고 북한 주요 도시.
  * 실제 태양 시각 = 세계시 + 경도 × 4분 이라, 경도 0.25° 차이가 1분이다.
  * 특별·광역시는 시 하나로 본다 (시 안의 차이는 2분 안팎).
  */
-export interface Place { id: string; name: string; lon: number }
+export interface Place {
+  /** 저장·표시용 이름. 시·도와 같은 이름이면 시·도만 (예: '부산', '경기 수원') */
+  id: string;
+  name: string;
+  lon: number;
+  /** 그 지역 시계의 시간대 */
+  tz: string;
+}
 export interface Region { name: string; places: Place[] }
 
 const DATA: [string, string][] = [
@@ -24,12 +31,16 @@ const DATA: [string, string][] = [
   ['경북', '포항 129.37, 경주 129.22, 김천 128.11, 안동 128.73, 구미 128.34, 영주 128.62, 영천 128.94, 상주 128.16, 문경 128.19, 경산 128.74, 의성 128.70, 청송 129.06, 영양 129.11, 영덕 129.37, 청도 128.73, 고령 128.26, 성주 128.28, 칠곡 128.40, 예천 128.45, 봉화 128.73, 울진 129.40, 울릉 130.91'],
   ['경남', '창원 128.68, 진주 128.11, 통영 128.43, 사천 128.06, 김해 128.89, 밀양 128.75, 거제 128.62, 양산 129.04, 의령 128.26, 함안 128.41, 창녕 128.49, 고성 128.32, 남해 127.89, 하동 127.75, 산청 127.87, 함양 127.73, 거창 127.91, 합천 128.17'],
   ['제주', '제주 126.53, 서귀포 126.56'],
+  ['북한', '평양 125.75, 남포 125.40, 개성 126.55, 평성 125.91, 안주 125.67, 신의주 124.40, 강계 126.60, 사리원 125.75, 해주 125.72, 원산 127.44, 함흥 127.54, 단천 128.91, 김책 129.20, 청진 129.78, 혜산 128.18, 나선 130.30'],
 ];
+
+/** 북한은 평양 시계 (2015~2018년 UTC+8:30 등 남한과 다른 시기가 있다) */
+const TZ: Record<string, string> = { 북한: 'Asia/Pyongyang' };
 
 export const REGIONS: Region[] = DATA.map(([region, list]) => {
   const places = list.split(', ').map((s) => {
     const [name, lon] = s.split(' ');
-    return { name, lon: Number(lon), id: name === region ? region : `${region} ${name}` };
+    return { name, lon: Number(lon), id: name === region ? region : `${region} ${name}`, tz: TZ[region] ?? 'Asia/Seoul' };
   });
   return { name: region, places };
 });
@@ -50,3 +61,13 @@ export function findPlace(key: string | undefined): Place {
 
 /** 그 장소가 속한 시·도 이름 */
 export const regionOf = (p: Place) => p.id.split(' ')[0];
+
+/** 화면에 보일 이름. 이름이 같은 곳(강원 고성·경남 고성)이 있어 시·도를 붙인다 */
+export const placeLabel = (p: Place) => p.id;
+
+/** 글자로 찾기. 띄어쓰기는 무시하고 '시·도+시·군' 이름에 포함되면 찾는다 */
+export function searchPlaces(query: string, limit = 12): Place[] {
+  const q = query.replace(/\s+/g, '');
+  if (!q) return [];
+  return [...BY_ID.values()].filter((p) => p.id.replace(/\s+/g, '').includes(q)).slice(0, limit);
+}

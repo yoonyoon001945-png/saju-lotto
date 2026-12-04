@@ -1,4 +1,4 @@
-import { findPlace } from './places';
+import { findPlace, placeLabel } from './places';
 import { Lunar, Solar } from 'lunar-javascript';
 
 export type Element = '목' | '화' | '토' | '금' | '수';
@@ -47,20 +47,23 @@ const BRANCH_ELEMENT: Record<string, Element> = {
 
 const MIN = 60_000;
 
-/** 그 순간 한국(Asia/Seoul)의 UTC 차이(분). 옛 서머타임과 1954~61년 표준시(UTC+8:30)까지 반영된 시간대 자료를 쓴다 */
-function seoulOffsetMinutes(utcMs: number): number {
-  const v = new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Seoul', timeZoneName: 'longOffset' })
+/**
+ * 그 순간 그 지역 시계의 UTC 차이(분). 남한은 Asia/Seoul(옛 서머타임, 1954~61년 UTC+8:30),
+ * 북한은 Asia/Pyongyang(2015~18년 UTC+8:30) 시간대 자료를 쓴다.
+ */
+function offsetMinutes(utcMs: number, tz: string): number {
+  const v = new Intl.DateTimeFormat('en-US', { timeZone: tz, timeZoneName: 'longOffset' })
     .formatToParts(new Date(utcMs))
     .find((p) => p.type === 'timeZoneName')!.value; // 예: GMT+08:30
   const m = /GMT([+-])(\d{2}):(\d{2})/.exec(v);
   return m ? (m[1] === '-' ? -1 : 1) * (Number(m[2]) * 60 + Number(m[3])) : 540;
 }
 
-/** 한국 시계로 읽은 시각 → 세계시(UTC) */
-function seoulWallToUtc(y: number, mo: number, d: number, h: number, mi: number): number {
+/** 그 지역 시계로 읽은 시각 → 세계시(UTC) */
+function wallToUtc(y: number, mo: number, d: number, h: number, mi: number, tz: string): number {
   const wall = Date.UTC(y, mo - 1, d, h, mi);
-  let utc = wall - seoulOffsetMinutes(wall - 540 * MIN) * MIN;
-  utc = wall - seoulOffsetMinutes(utc) * MIN;
+  let utc = wall - offsetMinutes(wall - 540 * MIN, tz) * MIN;
+  utc = wall - offsetMinutes(utc, tz) * MIN;
   return utc;
 }
 
@@ -79,7 +82,7 @@ export function computeSaju(input: BirthInput): Saju {
   const place = findPlace(input.place);
   // 시간을 모르면 정오로 두고 년·월·일주만 쓴다 (정오는 날짜 경계와 가장 멀다).
   const wall = Date.UTC(solar.y, solar.m - 1, solar.d, input.hour ?? 12, input.minute ?? 0);
-  const utc = seoulWallToUtc(solar.y, solar.m, solar.d, input.hour ?? 12, input.minute ?? 0);
+  const utc = wallToUtc(solar.y, solar.m, solar.d, input.hour ?? 12, input.minute ?? 0, place.tz);
 
   // 년·월주는 절기(입춘 등) 기준. 계산 라이브러리의 절기 시각이 UTC+8 기준이라 그 시계로 맞춘다.
   const ymChar = eightCharAt(utc + 8 * 60 * MIN);
@@ -91,8 +94,8 @@ export function computeSaju(input: BirthInput): Saju {
 
   let correction: Saju['correction'];
   if (hourKnown) {
-    const jan = seoulOffsetMinutes(Date.UTC(solar.y, 0, 1));
-    correction = { minutes: Math.round((solarMs - wall) / MIN), dst: seoulOffsetMinutes(utc) > jan, place: place.name };
+    const jan = offsetMinutes(Date.UTC(solar.y, 0, 1), place.tz);
+    correction = { minutes: Math.round((solarMs - wall) / MIN), dst: offsetMinutes(utc, place.tz) > jan, place: placeLabel(place) };
   }
 
   const ec = { getYear: () => ymChar.getYear(), getMonth: () => ymChar.getMonth(), getDay: () => dtChar.getDay(), getTime: () => dtChar.getTime() };
