@@ -42,7 +42,7 @@
 - `npm run bench` : 실제 1~최신 회차로 시뮬레이션 속도·결과 측정
 - `npm run update-data` : `public/draws.json` 에 새 회차 추가 (설치판 새로 낼 때 기본 데이터 갱신용)
 - `npm run icons` : `assets/icon-only.png` 로 PC 아이콘 만들기 (안드로이드는 생성된 mipmap 을 `android/app/src/main/res` 에 복사)
-- 설치 파일 내기: `package.json`·`src-tauri/tauri.conf.json` 버전을 올리고 `git tag vX.Y.Z` → `git push --tags`. GitHub Actions(`.github/workflows/release.yml`)가 `SajuLotto-PC-setup.exe`, `SajuLotto-Android.apk` 를 릴리스에 올린다
+- 설치 파일 내기: `package.json`·`src-tauri/tauri.conf.json` 버전을 올리고 `git tag vX.Y.Z` → `git push --tags`. GitHub Actions(`.github/workflows/release.yml`)가 `SajuLotto.exe`(PC: 설치 없이 바로 실행, 사용자 결정 2026-12-05), `SajuLotto-Android.apk` 를 릴리스에 올린다
 - GitHub CLI: `C:\Program Files\GitHub CLI\gh.exe` (PATH 에 없을 수 있음). 저장소 https://github.com/yoonyoon001945-png/saju-lotto (공개)
 
 ## 구조
@@ -54,5 +54,6 @@
 - `src/main.ts` 화면: 탭 4개(오늘 / 번호 뽑기 / 내 번호 / 분석). 휴대폰은 아래쪽 탭, PC는 위쪽 탭. 주소 #today 등으로 탭 기억 · `src/style.css` 디자인 C
 
 ## 배포 (2026-12-05 시작)
-- 사용자 요청: 소스가 아니라 **PC용·모바일용 설치판**을 GitHub에 올려 가족도 받게. 저장소는 공개
+- 사용자 요청: 소스가 아니라 **PC용 실행 파일·모바일용 앱**을 GitHub에 올려 가족도 받게. 저장소는 공개
+- 작업실 페이지 https://yoonyoon001945-png.github.io/ (저장소 `yoonyoon001945-png.github.io`)가 공개 저장소 릴리스를 자동으로 읽어 받기 버튼을 만든다. 파일이 기기별로 여러 개면 버튼도 기기별로 나온다
 - 남은 일: 아이폰(개발자 계정 필요), 설치 파일 서명(지금은 윈도우 경고·안드로이드 '출처를 알 수 없는 앱' 안내가 뜸)
