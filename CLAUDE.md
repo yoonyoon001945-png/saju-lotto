@@ -42,7 +42,7 @@
 - `npm run bench` : 실제 1~최신 회차로 시뮬레이션 속도·결과 측정
 - `npm run update-data` : `public/draws.json` 에 새 회차 추가 (설치판 새로 낼 때 기본 데이터 갱신용)
 - `npm run icons` : `assets/icon-only.png` 로 PC 아이콘 만들기 (안드로이드는 생성된 mipmap 을 `android/app/src/main/res` 에 복사)
-- 설치 파일 내기: `package.json`·`src-tauri/tauri.conf.json` 버전을 올리고 `git tag vX.Y.Z` → `git push --tags`. GitHub Actions(`.github/workflows/release.yml`)가 `SajuLotto.exe`(PC: 설치 없이 바로 실행, 사용자 결정 2026-12-05), `SajuLotto-Android.apk` 를 릴리스에 올린다
+- 설치 파일 내기: `package.json`·`src-tauri/tauri.conf.json` 버전을 올리고 `git tag vX.Y.Z` → `git push --tags`. GitHub Actions(`.github/workflows/release.yml`)가 `SajuLotto.exe`(PC: 설치 없이 바로 실행, 사용자 결정 2026-12-05), `SajuLotto-Android.apk` 를 릴리스에 올린다. 릴리스는 초안으로 만들고 **두 파일이 다 올라간 뒤에만 공개** (사용자 요구: PC·모바일 둘 다 함께)
 - GitHub CLI: `C:\Program Files\GitHub CLI\gh.exe` (PATH 에 없을 수 있음). 저장소 https://github.com/yoonyoon001945-png/saju-lotto (공개)
 
 ## 구조

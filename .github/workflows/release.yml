@@ -1,5 +1,6 @@
 # 설치 파일 만들기: v로 시작하는 태그(예: v0.1.0)를 올리면
 # GitHub 서버가 윈도우 실행 파일(설치 없이 바로 실행하는 .exe)과 안드로이드 앱(.apk)을 만들어 릴리스 페이지에 올린다.
+# 릴리스는 숨김(초안)으로 만들고, PC·안드로이드 파일이 둘 다 올라간 뒤에만 공개한다 (작업실 페이지에 반쪽짜리가 보이지 않게).
 # GitHub는 배포만 맡고, 앱은 설치 뒤 동행복권에서 직접 새 회차를 받는다.
 name: 설치 파일 만들기
 
@@ -22,7 +23,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: 릴리스 만들기
         run: |
-          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "사주 로또 $TAG" --notes-file .github/release-notes.md
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --draft --title "사주 로또 $TAG" --notes-file .github/release-notes.md
 
   windows:
     name: PC (윈도우) 실행 파일
@@ -64,3 +65,16 @@ jobs:
         run: |
           cp android/app/build/outputs/apk/debug/app-debug.apk SajuLotto-Android.apk
           gh release upload "$TAG" SajuLotto-Android.apk --clobber
+
+  publish:
+    name: 두 파일이 다 올라가면 공개
+    needs: [windows, android]
+    runs-on: ubuntu-latest
+    steps:
+      - name: 파일 확인 후 공개
+        run: |
+          names=$(gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json assets -q '.assets[].name')
+          echo "$names"
+          echo "$names" | grep -qx SajuLotto.exe
+          echo "$names" | grep -qx SajuLotto-Android.apk
+          gh release edit "$TAG" -R "$GITHUB_REPOSITORY" --draft=false --latest
