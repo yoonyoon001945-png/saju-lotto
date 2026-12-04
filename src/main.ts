@@ -3,8 +3,10 @@ import { drawUrl, nextDrawInfo, parseDrawResponse, type Draw } from './draws';
 import { checkTicket, recommend, type OddEven, type StatMode, type TicketSet } from './recommend';
 import { createStore, type Profile, type Settings } from './store';
 import { MAX_FIXED, toggleBoard, type Mark } from './board';
+import { historyStep } from './nav';
 import { expectedLatestRound } from './sync';
 import { DRAW_BASE, fetchJson } from './net';
+import { Capacitor, SystemBars, SystemBarsStyle } from '@capacitor/core';
 import { backtest, THEORY, type BacktestResult } from './backtest';
 import { fortuneNumbers } from './fortune';
 import { BRANCH_SLOTS, parseDate, parseTime, wallTimeForBranch } from './birthText';
@@ -17,7 +19,7 @@ const S = {
   draws: [] as Draw[],
   profile: null as Profile | null,
   sajuRatio: 60,
-  statMode: 'balanced' as StatMode,
+  statMode: 'hot' as StatMode,
   statRange: 0, // 0 = 전체, 아니면 최근 N회
   oddEven: '3:3' as OddEven,
   sumMode: 'normal' as 'any' | 'normal',
@@ -58,7 +60,7 @@ const fmtDay = (d: string) => { const t = new Date(d + 'T00:00:00Z'); return `${
 /** 추첨일까지 남은 날 (한국 날짜 기준) */
 const daysLeft = (d: string) => Math.round((Date.parse(d + 'T00:00:00Z') - Date.parse(new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 10) + 'T00:00:00Z')) / 86400_000);
 
-const DEFAULTS: Settings = { sajuRatio: 60, statMode: 'balanced', statRange: 0, oddEven: '3:3', sumMode: 'normal', sets: 5, fixed: [], excluded: [] };
+const DEFAULTS: Settings = { sajuRatio: 60, statMode: 'hot', statRange: 0, oddEven: '3:3', sumMode: 'normal', sets: 5, fixed: [], excluded: [] };
 
 /** 지금 화면의 조건 → 저장 형태 */
 function currentSettings(): Settings {
@@ -160,7 +162,7 @@ function controlCard(): string {
       <div class="field"><label>사주와 통계 반영 비중</label>
         <div class="slider-row"><span>사주 <b id="sajuP">${S.sajuRatio}</b>%</span><span>통계 <b id="statP">${100 - S.sajuRatio}</b>%</span></div>
         <input type="range" min="0" max="100" step="10" value="${S.sajuRatio}" id="ratio"></div>
-      <div class="field"><label>통계 방식</label>${seg('statMode', [['hot', '많이 나온'], ['balanced', '고르게'], ['cold', '덜 나온']], S.statMode)}</div>
+      <div class="field"><label>통계 방식</label>${seg('statMode', [['hot', '많이 나온'], ['cold', '덜 나온'], ['balanced', '통계 안 씀']], S.statMode)}${S.statMode === 'balanced' ? '<p class="hint-line">당첨 기록은 쓰지 않고 사주와 조건만 반영해요.</p>' : ''}</div>
       <div class="field"><label>통계 범위</label>${seg('statRange', [[0, '전체 회차'], [100, '최근 100회'], [30, '최근 30회']], S.statRange)}</div>
       <div class="field"><label>홀짝 비율 (홀:짝)</label>${seg('oddEven', [['any', '무관'], ['3:3', '3:3'], ['4:2', '4:2'], ['2:4', '2:4']], S.oddEven)}</div>
       <div class="field"><label>번호 합계</label>${seg('sumMode', [['any', '무관'], ['normal', '보통 범위(100~175)']], S.sumMode)}</div>
@@ -376,13 +378,25 @@ function tabBody(): string {
   }
 }
 
+/** 탭 이동. 안드로이드 뒤로 가기가 다른 탭 → '오늘' → 종료 순서가 되도록 방문 기록을 관리한다 */
 function goTab(t: Tab) {
-  if (S.tab === t) return;
+  const step = historyStep(S.tab, t, history.state?.sub === true);
+  if (step === 'none') return;
+  if (step === 'back') return history.back(); // popstate 에서 화면을 바꾼다
+  if (step === 'push') history.pushState({ sub: true }, '', `#${t}`);
+  else history.replaceState(t === 'today' ? null : history.state, '', `#${t}`);
+  showTab(t);
+}
+function showTab(t: Tab) {
   S.tab = t;
-  history.replaceState(null, '', `#${t}`);
   render();
   window.scrollTo({ top: 0 });
 }
+window.addEventListener('popstate', () => {
+  document.querySelector('.modal-bg')?.remove();
+  const h = location.hash.slice(1) as Tab;
+  showTab(TABS.some(([k]) => k === h) ? h : 'today');
+});
 
 // ───────── 동작 ─────────
 function currentOptions() {
@@ -744,6 +758,8 @@ $app.addEventListener('change', (e) => {
 function applyTheme(t: 'light' | 'dark') {
   document.documentElement.dataset.theme = t;
   document.querySelector('meta[name=theme-color]')?.setAttribute('content', t === 'dark' ? '#0f1116' : '#f2f4f7');
+  // 안드로이드: 상태 표시줄 글자색을 바탕에 맞춘다 (밝은 화면 → 어두운 글자)
+  if (Capacitor.isNativePlatform()) SystemBars.setStyle({ style: t === 'dark' ? SystemBarsStyle.Dark : SystemBarsStyle.Light }).catch(() => {});
 }
 
 // ───────── 시작 ─────────

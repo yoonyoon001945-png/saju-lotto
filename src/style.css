@@ -1,4 +1,8 @@
+@import 'pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css';
 :root {
+  /* 휴대폰 위·아래 시스템 막대 높이 (안드로이드 앱은 Capacitor 가 --safe-area-inset-* 로 넣어 줌) */
+  --sat: max(env(safe-area-inset-top), var(--safe-area-inset-top, 0px));
+  --sab: max(env(safe-area-inset-bottom), var(--safe-area-inset-bottom, 0px));
   --bg: #f2f4f7; --bg2: #eef1f5; --card: #ffffff; --line: #e3e7ee; --text: #191f28; --sub: #6b7684;
   --accent: #3d5afe; --accent-soft: #eef1ff; --accent-ink: #fff; --danger: #e5484d;
   --wood: #2f9e62; --fire: #e2574c; --earth: #d39a26; --metal: #8f96a3; --water: #3b6fd8;
@@ -13,10 +17,10 @@
   color-scheme: dark;
 }
 * { box-sizing: border-box; margin: 0; padding: 0; }
-body { background: var(--bg); color: var(--text); font-family: 'Pretendard', system-ui, -apple-system, sans-serif; min-height: 100vh; -webkit-font-smoothing: antialiased; transition: background .25s, color .25s; }
+body { background: var(--bg); color: var(--text); font-family: 'Pretendard Variable', 'Pretendard', system-ui, -apple-system, sans-serif; min-height: 100vh; -webkit-font-smoothing: antialiased; transition: background .25s, color .25s; }
 button, input, select { font: inherit; color: inherit; }
 button { cursor: pointer; }
-.wrap { max-width: 1180px; margin: 0 auto; padding: 24px 20px 48px; }
+.wrap { max-width: 1180px; margin: 0 auto; padding: calc(24px + var(--sat)) 20px 48px; }
 
 header { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 24px; flex-wrap: wrap; }
 .brand { display: flex; align-items: center; gap: 12px; }
@@ -45,7 +49,7 @@ button.chip:hover { border-color: var(--accent); }
 .pillar { text-align: center; }
 .pillar .lbl { font-size: 11px; color: var(--sub); margin-bottom: 6px; }
 .glyph { border-radius: 12px; padding: 10px 0 6px; margin-bottom: 6px; font-family: 'Noto Serif KR', 'Batang', serif; font-weight: 800; font-size: 30px; line-height: 1; border: 1px solid color-mix(in srgb, var(--c) 40%, transparent); background: color-mix(in srgb, var(--c) 12%, transparent); color: var(--c); }
-.glyph span { display: block; font-size: 10px; font-weight: 600; font-family: 'Pretendard', sans-serif; margin-top: 6px; }
+.glyph span { display: block; font-size: 10px; font-weight: 600; font-family: 'Pretendard Variable', 'Pretendard', sans-serif; margin-top: 6px; }
 .pillar.me .glyph:first-of-type { outline: 2px solid var(--accent); outline-offset: 2px; }
 .pillar.unknown .glyph { --c: var(--sub); font-size: 22px; padding: 14px 0 10px; opacity: .6; }
 .daymaster { margin-top: 14px; padding: 12px 14px; border-radius: 12px; background: var(--bg2); font-size: 13px; line-height: 1.65; }
@@ -223,7 +227,7 @@ input[type=range] { width: 100%; accent-color: var(--accent); }
 
 /* ───────── 휴대폰 ───────── */
 @media (max-width: 640px) {
-  .wrap { padding: 14px 14px calc(96px + env(safe-area-inset-bottom)); }
+  .wrap { padding: calc(14px + var(--sat)) 14px calc(96px + var(--sab)); }
   header { margin-bottom: 14px; gap: 10px; }
   .brand p { display: none; }
   .brand h1 { font-size: 19px; }
@@ -232,10 +236,10 @@ input[type=range] { width: 100%; accent-color: var(--accent); }
   .hdr-right .chip[data-act=refresh] { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 12px; }
   .card { padding: 18px; border-radius: 20px; }
   .stack, .grid { gap: 14px; }
-  .tabs { position: fixed; left: 0; right: 0; bottom: 0; top: auto; margin: 0; border-radius: 20px 20px 0 0; padding: 6px 8px calc(6px + env(safe-area-inset-bottom)); box-shadow: 0 -2px 16px #0b173314; border-top: 1px solid var(--line); }
+  .tabs { position: fixed; left: 0; right: 0; bottom: 0; top: auto; margin: 0; border-radius: 20px 20px 0 0; padding: 6px 8px calc(6px + var(--sab)); box-shadow: 0 -2px 16px #0b173314; border-top: 1px solid var(--line); }
   .tabs button { flex-direction: column; gap: 3px; font-size: 11px; padding: 7px 2px; }
   .tabs svg { width: 23px; height: 23px; }
-  .go-bar { bottom: calc(80px + env(safe-area-inset-bottom)); }
+  .go-bar { bottom: calc(80px + var(--sab)); }
   .set { grid-template-columns: 1fr 36px; }
   .set .tags { grid-column: 1 / -1; grid-row: 2; }
   .my-form { grid-template-columns: 1fr; }
@@ -248,7 +252,7 @@ input[type=range] { width: 100%; accent-color: var(--accent); }
   .set .balls { gap: 5px; flex-wrap: nowrap; }
   .set .ball { width: 33px; height: 33px; font-size: 14px; }
   .star { width: 32px; height: 32px; font-size: 16px; }
-  .toast { bottom: calc(160px + env(safe-area-inset-bottom)); max-width: calc(100% - 32px); text-align: center; }
+  .toast { bottom: calc(160px + var(--sab)); max-width: calc(100% - 32px); text-align: center; }
 }
 @media (min-width: 1100px) { .ctrl { grid-template-columns: 1fr 1fr; } }
 @media (min-width: 921px) { .grid.even > .stack:last-child { position: sticky; top: 84px; } }
@@ -308,3 +312,4 @@ header { margin-bottom: 18px; }
 /* 머리말 로고: 앱 아이콘과 같은 노란 로또 공 + 命 */
 .seal { border-radius: 50%; color: #5a3d00; background: radial-gradient(circle at 28% 25%, #fdf0cc 0 5%, #f6c343 30%, #b8892a 100%); box-shadow: 0 0 0 3px #14213d; }
 [data-theme='dark'] .seal { box-shadow: 0 0 0 3px #2a3555; }
+.hint-line { font-size: 12px; color: var(--sub); margin-top: 6px; }
