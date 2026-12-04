@@ -305,3 +305,6 @@ header { margin-bottom: 18px; }
 }
 @media (max-width: 640px) { .fortune-balls { gap: 6px; flex-wrap: nowrap; } .ball.big { width: 42px; height: 42px; font-size: 16px; } }
 @media (max-width: 360px) { .ball.big { width: 38px; height: 38px; font-size: 15px; } }
+/* 머리말 로고: 앱 아이콘과 같은 노란 로또 공 + 命 */
+.seal { border-radius: 50%; color: #5a3d00; background: radial-gradient(circle at 28% 25%, #fdf0cc 0 5%, #f6c343 30%, #b8892a 100%); box-shadow: 0 0 0 3px #14213d; }
+[data-theme='dark'] .seal { box-shadow: 0 0 0 3px #2a3555; }

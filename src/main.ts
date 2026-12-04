@@ -3,7 +3,8 @@ import { drawUrl, nextDrawInfo, parseDrawResponse, type Draw } from './draws';
 import { checkTicket, recommend, type OddEven, type StatMode, type TicketSet } from './recommend';
 import { createStore, type Profile, type Settings } from './store';
 import { MAX_FIXED, toggleBoard, type Mark } from './board';
-import { syncMissing } from './sync';
+import { expectedLatestRound } from './sync';
+import { DRAW_BASE, fetchJson } from './net';
 import { backtest, THEORY, type BacktestResult } from './backtest';
 import { fortuneNumbers } from './fortune';
 import { BRANCH_SLOTS, parseDate, parseTime, wallTimeForBranch } from './birthText';
@@ -429,8 +430,7 @@ function generate() {
 }
 
 async function fetchRound(round?: number): Promise<Draw> {
-  const res = await fetch(drawUrl('/dh', round));
-  const d = parseDrawResponse(await res.json());
+  const d = parseDrawResponse(await fetchJson(drawUrl(DRAW_BASE, round)));
   if (!d) throw new Error('아직 없는 회차');
   return d;
 }
@@ -444,28 +444,42 @@ function addDraws(added: Draw[]) {
   S.draws = [...S.draws, ...fresh].sort((a, b) => a.round - b.round);
 }
 
-/** 앱을 켤 때: 지난 토요일 추첨 결과가 빠져 있으면 알아서 받아온다 */
+/** 동행복권에서 최신 회차를 확인하고, 그 사이 빠진 회차까지 받는다 */
+async function fetchNewer(): Promise<Draw[]> {
+  const have = latest()?.round ?? 0;
+  const newest = await fetchRound();
+  const added: Draw[] = [];
+  for (let r = have + 1; r < newest.round; r++) added.push(await fetchRound(r));
+  if (newest.round > have) added.push(newest);
+  return added;
+}
+
+/** 매주 토요일 밤 9시 당첨 발표 이후 새 회차가 빠져 있을 때만 동행복권에서 받아온다 */
+let syncing = false;
 async function autoSync() {
   const l = latest();
-  if (!l) return;
-  const added = await syncMissing(l, new Date(), (r) => fetchRound(r));
-  if (!added.length) return;
-  addDraws(added);
-  toast(`새 회차를 받아왔어요 (제${added[added.length - 1].round}회까지)`);
-  render();
+  if (syncing || !l || expectedLatestRound(l, new Date()) <= l.round) return;
+  syncing = true;
+  try {
+    const added = await fetchNewer();
+    if (!added.length) return;
+    addDraws(added);
+    toast(`새 회차를 받아왔어요 (제${added[added.length - 1].round}회까지)`);
+    render();
+  } catch {
+    /* 인터넷이 안 되거나 아직 발표 전이면 다음에 다시 */
+  } finally {
+    syncing = false;
+  }
 }
 
 async function refreshDraws() {
   toast('새 회차를 확인하고 있어요…');
   try {
-    const newest = await fetchRound();
-    const have = latest()?.round ?? 0;
-    if (newest.round <= have) return toast(`이미 최신이에요 (제${have}회)`);
-    const added: Draw[] = [];
-    for (let r = have + 1; r < newest.round; r++) added.push(await fetchRound(r));
-    added.push(newest);
+    const added = await fetchNewer();
+    if (!added.length) return toast(`이미 최신이에요 (제${latest()?.round ?? 0}회)`);
     addDraws(added);
-    toast(`제${newest.round}회까지 추가했어요`);
+    toast(`제${added[added.length - 1].round}회까지 추가했어요`);
     render();
   } catch {
     toast('새 회차를 받지 못했어요. 인터넷 연결을 확인하고 잠시 뒤 다시 눌러 주세요.');
@@ -745,6 +759,8 @@ async function init() {
   render();
   if (!S.profile) openProfileModal();
   void autoSync();
+  // 앱을 켜 둔 채 토요일 밤을 넘겼거나 발표가 늦어졌을 때: 화면으로 돌아올 때마다 다시 확인
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') void autoSync(); });
 }
 void init();
 

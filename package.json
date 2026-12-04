@@ -10,12 +10,20 @@
     "test": "vitest run src",
     "bench": "vitest run bench",
     "test:watch": "vitest src",
-    "update-data": "node scripts/fetch-draws.ts"
+    "update-data": "node scripts/fetch-draws.ts",
+    "icons": "tauri icon assets/icon-only.png -o src-tauri/icons",
+    "app:pc": "tauri build",
+    "app:android": "npm run build && cap sync android"
   },
   "dependencies": {
+    "@capacitor/core": "^9.0.0",
+    "@tauri-apps/plugin-http": "^2.10.0",
     "lunar-javascript": "^1.7.8"
   },
   "devDependencies": {
+    "@capacitor/android": "^9.0.0",
+    "@capacitor/cli": "^9.0.0",
+    "@tauri-apps/cli": "^2.13.0",
     "typescript": "^7.0.2",
     "vite": "^8.4.1",
     "vitest": "^5.1.2"
