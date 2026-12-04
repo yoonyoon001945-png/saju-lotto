@@ -44,6 +44,19 @@ const TABS: [Tab, string, string][] = [
   ['history', '내 번호', '<path d="M6 3h12v18l-6-4-6 4z"/>'],
   ['analysis', '분석', '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>'],
 ];
+const ICON = {
+  moon: '<path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/>',
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+  refresh: '<path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/>',
+  person: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
+};
+const icon = (d: string) => `<svg class="ic" viewBox="0 0 24 24">${d}</svg>`;
+const WEEKDAY = '일월화수목금토';
+/** 2026-12-05 → 12월 5일 (토) */
+const fmtDay = (d: string) => { const t = new Date(d + 'T00:00:00Z'); return `${t.getUTCMonth() + 1}월 ${t.getUTCDate()}일 (${WEEKDAY[t.getUTCDay()]})`; };
+/** 추첨일까지 남은 날 (한국 날짜 기준) */
+const daysLeft = (d: string) => Math.round((Date.parse(d + 'T00:00:00Z') - Date.parse(new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 10) + 'T00:00:00Z')) / 86400_000);
+
 const DEFAULTS: Settings = { sajuRatio: 60, statMode: 'balanced', statRange: 0, oddEven: '3:3', sumMode: 'normal', sets: 5, fixed: [], excluded: [] };
 
 /** 지금 화면의 조건 → 저장 형태 */
@@ -87,7 +100,6 @@ const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&
 const ballColor = (n: number) => (n <= 10 ? 'var(--ball1)' : n <= 20 ? 'var(--ball2)' : n <= 30 ? 'var(--ball3)' : n <= 40 ? 'var(--ball4)' : 'var(--ball5)');
 const ball = (n: number, cls = '', delay?: number) =>
   `<div class="ball ${cls}" style="--bc:${ballColor(n)}${delay !== undefined ? `;animation-delay:${delay}ms` : ''}">${n}</div>`;
-const fmtDate = (d: string) => d.replaceAll('-', '.');
 const latest = () => S.draws[S.draws.length - 1];
 
 function toast(msg: string) {
@@ -117,14 +129,14 @@ function sajuCard(p: Profile | null): string {
   const { weak, strong } = weakStrong(s);
   const dm = s.dayMaster;
   return `<section class="card">
-    <h2>나의 사주팔자 <small>${s.correction ? `${s.correction.place} 기준 시간 보정 ${s.correction.minutes}분${s.correction.dst ? ' (서머타임 포함)' : ''}` : '출생 시간 모름'}</small></h2>
+    <h2>사주팔자</h2>
     <div class="person"><div><div class="name">${esc(p.name)}</div><div class="birth">${birthText}</div></div>
       <button class="chip" data-act="edit-profile" style="padding:6px 12px;font-size:12px">수정</button></div>
     <div class="pillars">${cells.join('')}</div>
     <div class="daymaster">일간 <b>${STEM_KO[dm.stem]}${dm.element}(${dm.stem}${EL_HANJA[dm.element]})</b> · ${DAY_MASTER_IMAGE[dm.stem]}.<br>
       사주에 <b>${weak.map((e) => `${e}(${EL_HANJA[e]})`).join('·')}</b> 기운이 부족하고 <b>${strong.map((e) => `${e}(${EL_HANJA[e]})`).join('·')}</b> 기운이 강해요. 부족한 기운의 번호에 가중치를 줘요.</div>
     <div class="ohaeng">${ELEMENTS.map((e) => `<div class="oh-row" style="--c:${EL_VAR[e]}"><span>${EL_HANJA[e]} ${e}</span><div class="oh-bar"><i style="width:${(s.elementCount[e] / total) * 100}%"></i></div><span class="n">${s.elementCount[e]}</span></div>`).join('')}</div>
-    <div class="lucky">행운 기운 숫자: 끝자리 ${weak.map((e) => `<b style="color:${EL_VAR[e]}">${EL_DIGITS[e]}</b>(${e})`).join(', ')}</div>
+    <div class="lucky">${s.correction ? `${s.correction.place} 기준 ${-s.correction.minutes}분 늦춰 계산${s.correction.dst ? ' (서머타임 포함)' : ''} · ` : '태어난 시간 모름 · '}부족한 기운의 끝자리 ${weak.map((e) => `<b style="color:${EL_VAR[e]}">${EL_DIGITS[e]}</b>(${e})`).join(', ')}</div>
   </section>`;
 }
 
@@ -142,7 +154,7 @@ function seg<T extends string | number>(name: string, items: [T, string][], cur:
 
 function controlCard(): string {
   return `<section class="card">
-    <h2>추천 조건 <small>원하는 대로 골라 보세요</small></h2>
+    <h2>추천 조건</h2>
     <div class="ctrl">
       <div class="field"><label>사주와 통계 반영 비중</label>
         <div class="slider-row"><span>사주 <b id="sajuP">${S.sajuRatio}</b>%</span><span>통계 <b id="statP">${100 - S.sajuRatio}</b>%</span></div>
@@ -167,7 +179,7 @@ function boardCard(): string {
   const board = Array.from({ length: 45 }, (_, i) => i + 1)
     .map((n) => `<button class="${S.board[n] ?? ''}" data-num="${n}">${n}</button>`).join('');
   return `<section class="card">
-    <h2>고정수 · 제외수 <small>프로필마다 기억해요</small></h2>
+    <h2>고정수 · 제외수</h2>
     <div class="mode-seg">
       <button class="${S.boardMode === 'fix' ? 'on fix' : ''}" data-mode="fix"><b>꼭 넣을 번호</b><small>고정수 ${fixed.length}/${MAX_FIXED}</small></button>
       <button class="${S.boardMode === 'ex' ? 'on ex' : ''}" data-mode="ex"><b>뺄 번호</b><small>제외수 ${ex.length}개</small></button>
@@ -182,7 +194,7 @@ function boardCard(): string {
 // ───────── 결과 카드 ─────────
 function resultCard(): string {
   const nx = latest() ? nextDrawInfo(latest()) : null;
-  const head = `<h2>추천 번호 <small>${nx ? `제${nx.round}회 대상 · ${fmtDate(nx.date)} 추첨` : ''}</small></h2>`;
+  const head = `${nx ? `<div class="eyebrow">제${nx.round}회 · ${fmtDay(nx.date)}</div>` : ''}<h2>추천 번호</h2>`;
   if (!S.results.length) return `<section class="card">${head}<div class="empty">조건을 고르고 <b>번호 뽑기</b>를 눌러 보세요.</div></section>`;
   const rows = S.results.map((s, i) => {
     const els = ELEMENTS.filter((e) => s.elements[e] > 0).sort((a, b) => s.elements[b] - s.elements[a]).slice(0, 2);
@@ -193,9 +205,20 @@ function resultCard(): string {
       <button class="star ${on ? 'on' : ''}" data-star="${i}" title="${on ? '저장됨' : '이 세트 저장'}" ${on ? 'disabled' : ''}>${on ? '★' : '☆'}</button></div>`;
   });
   const allSaved = S.savedIdx.length === S.results.length;
-  return `<section class="card" id="resultCard">${head}<p class="desc">마음에 드는 세트만 ☆를 눌러 저장할 수 있어요.</p><div class="sets">${rows.join('')}</div>
+  return `<section class="card" id="resultCard">${head}<div class="sets">${rows.join('')}</div>
     <div class="odds">이 ${S.results.length}세트 중 하나라도 <b>5등 이상</b>일 확률 약 <b>${pct(1 - (1 - THEORY.anyWin) ** S.results.length)}</b> · 1등 확률 약 <b>${fmtOdds(S.results.length / THEORY.total)}</b></div>
-    <div class="actions"><button class="btn2 primary" data-act="save" ${allSaved ? 'disabled' : ''}>${allSaved ? '모두 저장됨 ✓' : '모두 저장'}</button><button class="btn2" data-act="copy">복사하기</button></div>
+    <div class="actions"><button class="btn2 primary" data-act="save" ${allSaved ? 'disabled' : ''}>${allSaved ? '모두 저장됨' : '모두 저장'}</button><button class="btn2" data-act="copy">복사하기</button></div>
+  </section>`;
+}
+
+// ───────── 지난 회차 당첨번호 ─────────
+function lastDrawCard(): string {
+  const l = latest();
+  if (!l) return '';
+  return `<section class="card">
+    <div class="card-head"><h2>제${l.round}회 당첨번호</h2><button class="icon-btn sm" data-act="refresh" title="새 회차 확인" aria-label="새 회차 확인">${icon(ICON.refresh)}</button></div>
+    <div class="win-row">${l.numbers.map((n) => ball(n)).join('')}<span class="plus">+</span>${ball(l.bonus)}</div>
+    <div class="meta-line">${fmtDay(l.date)} 추첨</div>
   </section>`;
 }
 
@@ -204,11 +227,12 @@ function fortuneCard(): string {
   if (!S.profile || !latest()) return '';
   const nx = nextDrawInfo(latest());
   const f = fortuneNumbers(computeSaju(S.profile.birth), nx.round);
-  const head = `<h2>이번 주 운명 번호 <small>제${nx.round}회 · ${fmtDate(nx.date)} 추첨</small></h2>`;
+  const left = daysLeft(nx.date);
+  const head = `<div class="eyebrow">제${nx.round}회 · ${fmtDay(nx.date)}${left > 0 ? ` · ${left}일 남음` : left === 0 ? ' · 오늘 추첨' : ''}</div><h2 class="big">이번 주 운명 번호</h2>`;
   if (!S.fortuneOpen)
     return `<section class="card fortune">${head}
-      <p class="desc">내 사주 여덟 글자와 이번 회차로 정해지는 단 한 세트예요. 이번 주에는 몇 번을 열어도 같은 번호가 나와요.</p>
-      <button class="go" data-act="fortune-open" style="margin-top:0">운명 번호 열어 보기</button></section>`;
+      <p class="desc">사주 여덟 글자와 회차로 정해지는 한 세트예요. 이번 주에는 언제 열어도 같아요.</p>
+      <button class="go" data-act="fortune-open">열어 보기</button></section>`;
   const name = S.profile.name;
   const saved = store.history(S.profile).some((h) => h.round === nx.round && h.sets.some((s) => s.join() === f.numbers.join()));
   const els = ELEMENTS.filter((e) => f.elements[e] > 0).sort((a, b) => f.elements[b] - f.elements[a]);
@@ -217,8 +241,8 @@ function fortuneCard(): string {
   return `<section class="card fortune">${head}
     <div class="fortune-balls">${f.numbers.map((n, j) => ball(n, anim ? 'anim big' : 'big', anim ? j * 140 : undefined)).join('')}</div>
     <div class="tags fortune-tags">${els.map((e) => `<span class="tag">${e} 기운 ${f.elements[e]}개</span>`).join('')}</div>
-    <p class="desc" style="margin:12px 0 0">${esc(name)}님의 사주와 제${nx.round}회로 정해진 번호예요. 다음 주에는 새 번호가 나와요. 재미로 즐겨 주세요.</p>
-    <div class="actions"><button class="btn2 primary" data-act="fortune-save" ${saved ? 'disabled' : ''}>${saved ? '저장됨 ✓' : '기록에 저장'}</button><button class="btn2" data-act="fortune-copy">복사하기</button></div>
+    <p class="desc" style="margin:14px 0 0">${esc(name)}님 사주로 정해진 번호예요. 다음 주에 바뀌어요.</p>
+    <div class="actions"><button class="btn2 primary" data-act="fortune-save" ${saved ? 'disabled' : ''}>${saved ? '저장됨' : '저장'}</button><button class="btn2" data-act="fortune-copy">복사하기</button></div>
   </section>`;
 }
 
@@ -239,7 +263,7 @@ function historyCard(): string {
           <span class="meta">${d ? `당첨번호 ${d.numbers.join(' ')} + ${d.bonus}` : '추첨 전'} <button class="del" data-del="${h.id}">삭제</button></span></div>${rows.join('')}</div>`;
       }).join('')}</div>`
     : `<div class="empty">추천 번호를 저장하면 여기에 모이고,<br>추첨이 끝나면 자동으로 맞춰 봐요.</div>`;
-  return `<section class="card"><h2>저장한 번호 <small>추첨 후 자동 맞춰 보기</small></h2>${body}</section>`;
+  return `<section class="card"><h2>저장한 번호</h2>${body}</section>`;
 }
 
 // ───────── 내 번호 (직접 등록) ─────────
@@ -257,7 +281,7 @@ function myNumbersCard(): string {
         ${r ? `<span class="rank ${r.rank ? 'win' : 'lose'}">제${l!.round}회 ${r.rank ? `${r.rank}등!` : `${r.matched.length}개`}</span>` : ''}</div>
       <div class="ever">1회부터 매주 샀다면: ${ever}</div></div>`;
   }).join('');
-  return `<section class="card"><h2>내 번호 등록 <small>매주 사는 번호를 넣어 두세요</small></h2>
+  return `<section class="card"><h2>내 번호</h2>
     <form class="my-form" id="myForm">
       <input type="text" name="label" maxlength="16" placeholder="이름 (예: 매주 자동)">
       <input type="text" name="nums" inputmode="numeric" placeholder="번호 6개 (예: 3 8 17 22 31 45)" required>
@@ -273,28 +297,28 @@ const pct = (x: number) => `${(x * 100).toFixed(x < 0.1 ? 2 : 1)}%`;
 const fmtOdds = (p: number) => `${Math.round(1 / p).toLocaleString()}분의 1`;
 
 function backtestCard(): string {
-  const head = `<h2>회차별 시뮬레이션 <small>지금 조건으로 지난 회차에 샀다면?</small></h2>
-    <p class="desc">각 회차마다 <b>그 회차 추첨 전 기록만</b> 보고 지금 조건(사주·통계 비중, 홀짝 등)으로 ${S.sets}세트를 뽑아 실제 당첨번호와 맞춰 봐요. 같은 장수를 완전 무작위로 산 경우, 그리고 수학적 이론값과 나란히 비교해요.</p>
+  const head = `<h2>지난 회차에 샀다면?</h2>
+    <p class="desc">회차마다 그 전 기록만 보고 지금 조건으로 ${S.sets}세트를 뽑아, 실제 당첨번호와 맞춰 봐요. 아무렇게나 고른 번호, 계산으로 나오는 값과 비교해요.</p>
     <div class="bt-ctrl">${seg('btRange', [[100, '최근 100회'], [300, '최근 300회'], [0, `전체 ${Math.max(0, S.draws.length - 1)}회`]], S.btRange)}
-      <button class="btn2 primary" data-act="backtest" ${S.profile ? '' : 'disabled'} style="flex:none;padding:9px 18px">시뮬레이션 실행</button></div>
+      <button class="btn2 primary" data-act="backtest" ${S.profile ? '' : 'disabled'} style="flex:none;padding:9px 18px">맞춰 보기</button></div>
     ${S.btError ? `<div class="error">${esc(S.btError)}</div>` : ''}`;
   const r = S.bt;
   if (!r) return `<section class="card">${head}</section>`;
   const exp = (k: 1 | 2 | 3 | 4 | 5) => r.mine.tickets * THEORY.rankProb[k];
-  const fmtExp = (x: number) => (x < 0.01 ? x.toExponential(1).replace('e-', '×10⁻') : x.toFixed(x < 10 ? 2 : 0));
+  const fmtExp = (x: number) => (x < 0.01 ? '거의 0' : x.toFixed(x < 10 ? 1 : 0));
   const prize = { 1: '1등 (6개)', 2: '2등 (5개+보너스)', 3: '3등 (5개)', 4: '4등 (4개)', 5: '5등 (3개)' } as const;
   const rows = ([1, 2, 3, 4, 5] as const).map((k) => `<tr><td>${prize[k]}</td><td><b>${r.mine.rankCounts[k]}</b></td><td>${r.random.rankCounts[k]}</td><td>${fmtExp(exp(k))}</td></tr>`).join('');
   const b = r.mine.best;
   const verdict = Math.abs(r.mine.winRate - THEORY.anyWin) < 0.01
-    ? '내 방식, 무작위, 이론값이 거의 같아요. 로또가 무작위라서 어떤 방법으로 골라도 장기적으로는 같은 확률에 모여요.'
-    : '차이가 조금 보이지만, 표본이 적을 때 생기는 우연의 흔들림 범위예요. 회차를 늘리면 이론값에 가까워져요.';
+    ? '세 가지가 거의 같아요. 로또는 무작위라서 어떻게 골라도 길게 보면 같은 확률이 돼요.'
+    : '조금 차이가 나지만 우연히 생기는 정도예요. 회차를 늘리면 계산값에 가까워져요.';
   return `<section class="card">${head}
     <div class="bt-sum">
       <div><span>시험한 회차</span><b>${r.fromRound}~${r.toRound}회</b><small>${r.rounds}회 × ${S.sets}세트 = ${r.mine.tickets.toLocaleString()}장</small></div>
-      <div><span>한 장 평균 맞힌 개수</span><b>${r.mine.avgMatched.toFixed(3)}개</b><small>무작위 ${r.random.avgMatched.toFixed(3)} · 이론 ${THEORY.avgMatched.toFixed(3)}</small></div>
-      <div><span>5등 이상 비율</span><b>${pct(r.mine.winRate)}</b><small>무작위 ${pct(r.random.winRate)} · 이론 ${pct(THEORY.anyWin)}</small></div>
+      <div><span>한 장 평균 맞힌 개수</span><b>${r.mine.avgMatched.toFixed(2)}개</b><small>아무 번호 ${r.random.avgMatched.toFixed(2)} · 계산값 ${THEORY.avgMatched.toFixed(2)}</small></div>
+      <div><span>5등 이상 비율</span><b>${pct(r.mine.winRate)}</b><small>아무 번호 ${pct(r.random.winRate)} · 계산값 ${pct(THEORY.anyWin)}</small></div>
     </div>
-    <table class="bt-table"><thead><tr><th>등수</th><th>내 방식</th><th>무작위</th><th>이론 기대</th></tr></thead><tbody>${rows}</tbody></table>
+    <table class="bt-table"><thead><tr><th>등수</th><th>내 방식</th><th>아무 번호</th><th>계산값</th></tr></thead><tbody>${rows}</tbody></table>
     ${b ? `<div class="bt-best">가장 잘 맞은 기록: <b>제${b.round}회</b> ${b.numbers.map((n) => ball(n, 'sm')).join('')} → ${b.matched}개${b.rank ? ` (${b.rank}등)` : ''}</div>` : ''}
     <div class="daymaster" style="margin-top:12px">${verdict}</div>
   </section>`;
@@ -316,26 +340,24 @@ function statCard(): string {
     return `<div class="${h > 55 ? 'hi' : ''}" style="--h:${h}" title="${i + 1}번: ${f}회">${i + 1}</div>`;
   });
   const range = ds.length ? `${ds[0].round}~${ds[ds.length - 1].round}회` : '';
-  return `<section class="card"><h2>${range} 번호별 출현 <small>진할수록 자주 나옴 · 숫자에 마우스를 올리면 횟수</small></h2>
+  return `<section class="card"><div class="eyebrow">${range}</div><h2>번호별 출현 횟수</h2>
     <div class="heat">${cells.join('')}</div><div class="legend"><span>적게 나옴 (${min}회)</span><span>많이 나옴 (${max}회)</span></div></section>`;
 }
 
 // ───────── 전체 그리기 ─────────
 function render() {
   const profiles = store.profiles();
-  const l = latest();
   $app.innerHTML = `<div class="wrap">
     <header>
-      <div class="brand"><div class="seal">命</div><div><h1>사주 로또</h1><p>나의 사주와 ${S.draws.length.toLocaleString()}회의 기록으로 만드는 나만의 번호</p></div></div>
+      <div class="brand"><div class="seal">命</div><h1>사주 로또</h1></div>
       <div class="hdr-right">
-        ${l ? `<button class="chip" data-act="refresh" title="새 회차 확인">최신 <b>제${l.round}회</b> ${fmtDate(l.date)} · ${l.numbers.join(' ')} + ${l.bonus} ↻</button>` : ''}
-        <span class="chip">👤 <select id="profileSel">${profiles.map((p) => `<option value="${p.id}" ${p.id === S.profile?.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}<option value="__new">+ 새 프로필</option></select></span>
-        <button class="chip" data-act="theme" title="화면 밝기">${document.documentElement.dataset.theme === 'dark' ? '☀️' : '🌙'}</button>
+        <span class="chip prof">${icon(ICON.person)}<select id="profileSel">${profiles.map((p) => `<option value="${p.id}" ${p.id === S.profile?.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}<option value="__new">+ 새 프로필</option></select></span>
+        <button class="icon-btn" data-act="theme" title="화면 밝기" aria-label="화면 밝기">${icon(document.documentElement.dataset.theme === 'dark' ? ICON.sun : ICON.moon)}</button>
       </div>
     </header>
     <nav class="tabs">${TABS.map(([k, label, icon]) => `<button class="${S.tab === k ? 'on' : ''}" data-tab="${k}"><svg viewBox="0 0 24 24">${icon}</svg><span>${label}</span></button>`).join('')}</nav>
     ${tabBody()}
-    <p class="notice">로또는 매 회차 무작위로 추첨되어 어떤 번호 조합이든 1등 확률은 똑같이 약 814만분의 1이에요.<br>이 프로그램은 사주와 기록으로 <b>나만의 의미 있는 번호</b>를 만드는 재미를 위한 도구입니다.</p>
+    <p class="notice">로또는 무작위 추첨이라 어떤 번호든 1등 확률은 약 814만분의 1로 같아요. 재미로 즐겨 주세요.</p>
   </div>`;
   S.animate = false;
   if (S.profile) store.saveSettings(S.profile.id, currentSettings());
@@ -344,7 +366,7 @@ function render() {
 function tabBody(): string {
   const grid = (a: string, b: string, cls = '') => `<div class="grid ${cls}"><div class="stack">${a}</div><div class="stack">${b}</div></div>`;
   switch (S.tab) {
-    case 'today': return grid(sajuCard(S.profile), fortuneCard() || '');
+    case 'today': return grid(fortuneCard() + lastDrawCard(), sajuCard(S.profile), 'even');
     case 'pick': return `${grid(controlCard() + boardCard(), resultCard(), 'even')}
       <div class="go-bar"><button class="go" data-act="go" ${S.profile ? '' : 'disabled'}>${S.profile ? (S.results.length ? '다시 뽑기' : '번호 뽑기') : '먼저 생년월일을 입력해 주세요'}</button>
       ${S.error ? `<div class="error">${esc(S.error)}</div>` : ''}</div>`;
