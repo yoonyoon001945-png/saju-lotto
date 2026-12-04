@@ -1,3 +1,4 @@
+import { findPlace } from './places';
 import { Lunar, Solar } from 'lunar-javascript';
 
 export type Element = '목' | '화' | '토' | '금' | '수';
@@ -13,22 +14,12 @@ export interface BirthInput {
   /** 출생 시간을 모르면 hour 를 생략 */
   hour?: number;
   minute?: number;
-  /** 출생지 (PLACES 의 키). 없으면 서울 */
-  place?: PlaceKey;
+  /** 출생지 (places.ts 의 id, 예: '경기 수원'). 없으면 서울 */
+  place?: string;
   /** 밤 11시~자정 출생: 'next' = 다음 날 일주(기본), 'same' = 그날 일주 */
   ziSect?: 'next' | 'same';
 }
 
-/** 출생지별 경도. 실제 태양 시각 = 세계시 + 경도 × 4분 */
-export const PLACES = {
-  seoul: { name: '서울', lon: 126.98 }, incheon: { name: '인천', lon: 126.7 }, suwon: { name: '수원·경기', lon: 127.03 },
-  chuncheon: { name: '춘천', lon: 127.73 }, gangneung: { name: '강릉', lon: 128.9 }, daejeon: { name: '대전', lon: 127.38 },
-  cheongju: { name: '청주', lon: 127.49 }, jeonju: { name: '전주', lon: 127.15 }, gwangju: { name: '광주', lon: 126.85 },
-  mokpo: { name: '목포', lon: 126.39 }, daegu: { name: '대구', lon: 128.6 }, pohang: { name: '포항', lon: 129.37 },
-  busan: { name: '부산', lon: 129.08 }, ulsan: { name: '울산', lon: 129.31 }, changwon: { name: '창원', lon: 128.68 },
-  jeju: { name: '제주', lon: 126.53 },
-} as const;
-export type PlaceKey = keyof typeof PLACES;
 
 export interface Pillar {
   label: '년주' | '월주' | '일주' | '시주';
@@ -85,7 +76,7 @@ const eightCharAt = (ms: number) => {
 export function computeSaju(input: BirthInput): Saju {
   const hourKnown = input.hour !== undefined;
   const solar = toSolarDate(input);
-  const place = PLACES[input.place ?? 'seoul'];
+  const place = findPlace(input.place);
   // 시간을 모르면 정오로 두고 년·월·일주만 쓴다 (정오는 날짜 경계와 가장 멀다).
   const wall = Date.UTC(solar.y, solar.m - 1, solar.d, input.hour ?? 12, input.minute ?? 0);
   const utc = seoulWallToUtc(solar.y, solar.m, solar.d, input.hour ?? 12, input.minute ?? 0);

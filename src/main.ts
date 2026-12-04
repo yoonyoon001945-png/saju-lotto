@@ -1,4 +1,5 @@
-import { computeSaju, ELEMENTS, PLACES, type BirthInput, type Element, type PlaceKey, type Saju } from './saju';
+import { computeSaju, ELEMENTS, type BirthInput, type Element, type Saju } from './saju';
+import { findPlace, regionOf, REGIONS } from './places';
 import { drawUrl, nextDrawInfo, parseDrawResponse, type Draw } from './draws';
 import { checkTicket, recommend, type OddEven, type StatMode, type TicketSet } from './recommend';
 import { createStore, type Profile, type Settings } from './store';
@@ -507,9 +508,16 @@ function copyResults() {
 }
 
 // ───────── 프로필 창 ─────────
+/** 시·도 하나의 시·군 목록 (특별·광역시는 하나뿐) */
+function placeOptions(region: string, selected: string) {
+  const r = REGIONS.find((x) => x.name === region) ?? REGIONS[0];
+  return r.places.map((x) => `<option value="${x.id}" ${x.id === selected ? 'selected' : ''}>${x.name}</option>`).join('');
+}
+
 function openProfileModal(p?: Profile) {
   if (document.querySelector('.modal-bg')) return;
   const b: Partial<BirthInput> = p?.birth ?? { calendar: 'solar' };
+  const place0 = findPlace(b.place);
   const bg = document.createElement('div');
   bg.className = 'modal-bg';
   bg.innerHTML = `<div class="modal">
@@ -528,7 +536,9 @@ function openProfileModal(p?: Profile) {
         <label style="margin-top:10px">정확한 시간을 모르면 대략의 시간대를 눌러 주세요</label>
         <div class="slots">${BRANCH_SLOTS.map((t, i) => `<button type="button" data-slot="${i}"><b>${t.name}</b><small>${t.animal}</small><small>${String(t.from).padStart(2, '0')}:30~${String(t.to).padStart(2, '0')}:30</small></button>`).join('')}</div></div>
       <label class="check"><input type="checkbox" name="noTime" ${p && b.hour === undefined ? 'checked' : ''}> 태어난 시간을 몰라요</label>
-      <div><label>태어난 곳 (지역마다 해 뜨는 시각이 달라 시간을 보정해요)</label><select name="place">${(Object.keys(PLACES) as PlaceKey[]).map((k) => `<option value="${k}" ${(b.place ?? 'seoul') === k ? 'selected' : ''}>${PLACES[k].name}</option>`).join('')}</select></div>
+      <div><label>태어난 곳 (지역마다 해 뜨는 시각이 달라 시간을 보정해요)</label>
+        <div class="place-row"><select name="region" aria-label="시·도">${REGIONS.map((r) => `<option ${r.name === regionOf(place0) ? 'selected' : ''}>${r.name}</option>`).join('')}</select>
+        <select name="place" aria-label="시·군">${placeOptions(regionOf(place0), place0.id)}</select></div></div>
       <div><label>밤 11시~자정 사이에 태어났다면</label><select name="ziSect">
         <option value="next" ${b.ziSect !== 'same' ? 'selected' : ''}>다음 날로 보기 (많이 쓰는 방식)</option>
         <option value="same" ${b.ziSect === 'same' ? 'selected' : ''}>그날로 보기 (야자시)</option></select></div>
@@ -588,7 +598,7 @@ function openProfileModal(p?: Profile) {
     return {
       calendar: cal, ...d,
       leapMonth: cal === 'lunar' && inputOf('leap').checked ? true : undefined,
-      place: ((form.elements.namedItem('place') as HTMLSelectElement).value as PlaceKey) || 'seoul',
+      place: (form.elements.namedItem('place') as HTMLSelectElement).value || '서울',
       ziSect: (form.elements.namedItem('ziSect') as HTMLSelectElement).value === 'same' ? ('same' as const) : undefined,
     };
   };
@@ -617,7 +627,11 @@ function openProfileModal(p?: Profile) {
     }
   }
   form.addEventListener('input', () => updateHints());
-  form.addEventListener('change', () => updateHints());
+  form.addEventListener('change', (e) => {
+    const t = e.target as HTMLSelectElement;
+    if (t.name === 'region') (form.elements.namedItem('place') as HTMLSelectElement).innerHTML = placeOptions(t.value, '');
+    updateHints();
+  });
   updateHints();
   setTimeout(() => inputOf(p ? 'date' : 'name').focus(), 0);
 
