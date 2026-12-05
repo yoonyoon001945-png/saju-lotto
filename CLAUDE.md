@@ -43,7 +43,7 @@
 - `npm run bench` : 실제 1~최신 회차로 시뮬레이션 속도·결과 측정
 - `npm run update-data` : `public/draws.json` 에 새 회차 추가 (설치판 새로 낼 때 기본 데이터 갱신용)
 - `npm run icons` : `assets/icon-only.png` 로 PC 아이콘 만들기 (안드로이드는 생성된 mipmap 을 `android/app/src/main/res` 에 복사)
-- 설치 파일 내기: `package.json`·`src-tauri/tauri.conf.json` 버전을 올리고 `git tag vX.Y.Z` → `git push --tags`. GitHub Actions(`.github/workflows/release.yml`)가 `SajuLotto.exe`(PC: 설치 없이 바로 실행, 사용자 결정 2026-12-05), `SajuLotto-Android.apk` 를 릴리스에 올린다. 릴리스는 초안으로 만들고 **두 파일이 다 올라간 뒤에만 공개** (사용자 요구: PC·모바일 둘 다 함께)
+- 설치 파일 내기: `package.json`·`src-tauri/tauri.conf.json` 버전을 올리고 `git tag vX.Y.Z` → `git push --tags`. GitHub Actions(`.github/workflows/release.yml`)가 `SajuLotto.exe`(PC: 설치 없이 바로 실행, 사용자 결정 2026-12-05), `SajuLotto-Android.apk` 를 릴리스에 올린다. 릴리스는 초안으로 만들고 **두 파일이 다 올라간 뒤에만 공개** (사용자 요구: PC·모바일 둘 다 함께). 소스 저장소는 공개로 두고 같은 저장소 릴리스에 올린다 (사용자 결정 2026-12-05: 소스는 중요하지 않음. 비공개 소스+별도 배포 저장소 방식은 토큰·서명 키 준비가 번거로워 접음). 안드로이드는 지금 debug 서명이라 빌드마다 서명이 달라 덮어 설치가 안 되고, 지웠다 다시 깔아야 한다 (앱 안 프로필·기록은 지울 때 사라짐). 고치려면 고정 서명 키가 필요 — `android/app/build.gradle` 에 환경변수 기반 서명 설정은 이미 들어 있음
 - GitHub CLI: `C:\Program Files\GitHub CLI\gh.exe` (PATH 에 없을 수 있음). 저장소 https://github.com/yoonyoon001945-png/saju-lotto (공개)
 
 ## 구조
