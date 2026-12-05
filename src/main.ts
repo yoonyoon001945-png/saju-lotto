@@ -10,6 +10,7 @@ import { DRAW_BASE, fetchJson } from './net';
 import { Capacitor, SystemBars, SystemBarsStyle } from '@capacitor/core';
 import { backtest, THEORY, type BacktestResult } from './backtest';
 import { fortuneNumbers } from './fortune';
+import { GUEST, NO_SAJU } from './guest';
 import { BRANCH_SLOTS, parseDate, parseTime, wallTimeForBranch } from './birthText';
 
 const store = createStore(localStorage);
@@ -74,11 +75,16 @@ function applySettings(v: Settings) {
   for (const n of v.fixed) S.board[n] = 'fix';
   for (const n of v.excluded) S.board[n] = 'ex';
 }
+/** 설정·기록·내 번호를 담는 보관함 주인: 프로필이 있으면 그 사람, 없으면 '사주 없이' */
+const owner = () => S.profile ?? GUEST;
+/** 사주 없이 쓰면 오행 정보가 없어 사주 영향이 모든 번호에 똑같다 */
+const elementCount = () => (S.profile ? computeSaju(S.profile.birth).elementCount : NO_SAJU);
+
 /** 프로필을 바꿀 때: 그 사람의 조건을 꺼내고 결과는 비운다 */
 function setProfile(p: Profile | null) {
   S.profile = p;
-  if (p) store.setCurrentProfileId(p.id);
-  applySettings((p && store.settings(p.id)) || DEFAULTS);
+  store.setCurrentProfileId(owner().id);
+  applySettings(store.settings(owner().id) || DEFAULTS);
   clearResults();
 }
 /** 사주가 바뀌면 그 전 사주로 만든 결과는 맞지 않으니 비운다 */
@@ -116,7 +122,7 @@ function toast(msg: string) {
 
 // ───────── 사주 카드 ─────────
 function sajuCard(p: Profile | null): string {
-  if (!p) return `<section class="card"><h2>나의 사주팔자</h2><div class="empty">아직 프로필이 없어요.<br><button class="btn2 primary" data-act="new-profile" style="margin-top:12px;flex:none;padding:10px 18px">생년월일 입력하기</button></div></section>`;
+  if (!p) return `<section class="card"><h2>사주와 섞어 보세요</h2><div class="empty">지금은 사주 없이 통계만으로 번호를 뽑고 있어요.<br>생년월일을 넣으면 사주와 통계를 섞어 나만의 번호를 만들어요.<br><button class="btn2 primary" data-act="new-profile" style="margin-top:12px;flex:none;padding:10px 18px">생년월일 입력하기</button></div></section>`;
   const s = computeSaju(p.birth);
   const b = p.birth;
   const birthText = `${b.calendar === 'solar' ? '양력' : `음력${b.leapMonth ? '(윤달)' : ''}`} ${b.year}년 ${b.month}월 ${b.day}일 ${b.hour !== undefined ? `${String(b.hour).padStart(2, '0')}:${String(b.minute ?? 0).padStart(2, '0')} · ${placeLabel(findPlace(b.place))} 출생` : '· 시간 모름'}`;
@@ -160,10 +166,12 @@ function controlCard(): string {
   return `<section class="card">
     <h2>추천 조건</h2>
     <div class="ctrl">
-      <div class="field"><label>사주와 통계 반영 비중</label>
-        <div class="slider-row"><span>사주 <b id="sajuP">${S.sajuRatio}</b>%</span><span>통계 <b id="statP">${100 - S.sajuRatio}</b>%</span></div>
-        <input type="range" min="0" max="100" step="10" value="${S.sajuRatio}" id="ratio"></div>
-      <div class="field"><label>통계 방식</label>${seg('statMode', [['hot', '많이 나온'], ['cold', '덜 나온'], ['balanced', '통계 안 씀']], S.statMode)}${S.statMode === 'balanced' ? '<p class="hint-line">당첨 기록은 쓰지 않고 사주와 조건만 반영해요.</p>' : ''}</div>
+      <div class="field"><label>사주와 통계 반영 비중</label>${S.profile
+        ? `<div class="slider-row"><span>사주 <b id="sajuP">${S.sajuRatio}</b>%</span><span>통계 <b id="statP">${100 - S.sajuRatio}</b>%</span></div>
+        <input type="range" min="0" max="100" step="10" value="${S.sajuRatio}" id="ratio">`
+        : `<p class="hint-line" style="margin:0">사주 없이 쓰는 중이라 통계만 반영해요. 생년월일을 넣으면 사주와 섞을 수 있어요.</p>
+        <button type="button" class="chip" data-act="new-profile" style="margin-top:8px">생년월일 넣기</button>`}</div>
+      <div class="field"><label>통계 방식</label>${seg('statMode', [['hot', '많이 나온'], ['cold', '덜 나온'], ['balanced', '통계 안 씀']], S.statMode)}${S.statMode === 'balanced' ? `<p class="hint-line">${S.profile ? '당첨 기록은 쓰지 않고 사주와 조건만 반영해요.' : '사주도 당첨 기록도 쓰지 않고, 조건에 맞는 무작위 번호를 만들어요.'}</p>` : ''}</div>
       <div class="field"><label>통계 범위</label>${seg('statRange', [[0, '전체 회차'], [100, '최근 100회'], [30, '최근 30회']], S.statRange)}</div>
       <div class="field"><label>홀짝 비율 (홀:짝)</label>${seg('oddEven', [['any', '무관'], ['3:3', '3:3'], ['4:2', '4:2'], ['2:4', '2:4']], S.oddEven)}</div>
       <div class="field"><label>번호 합계</label>${seg('sumMode', [['any', '무관'], ['normal', '보통 범위(100~175)']], S.sumMode)}</div>
@@ -231,42 +239,42 @@ const STAT_NAME: Record<StatMode, string> = { hot: '많이 나온 번호', cold:
 
 /** 번호 뽑기에서 고른 사주:통계 비율·통계 방식을 운명 번호에도 똑같이 쓴다 */
 function fortuneOf(round: number) {
-  return fortuneNumbers(computeSaju(S.profile!.birth), round, { draws: statDraws(), sajuRatio: S.sajuRatio / 100, statMode: S.statMode });
+  return fortuneNumbers(S.profile ? computeSaju(S.profile.birth) : null, round, { draws: statDraws(), sajuRatio: S.profile ? S.sajuRatio / 100 : 0, statMode: S.statMode });
 }
 
 /** 지금 섞는 방식 한 줄 설명 */
 function mixText(): string {
+  if (!S.profile) return S.statMode === 'balanced' ? '사주 없이 · 통계 안 씀(무작위)' : `사주 없이 · 통계 100%(${STAT_NAME[S.statMode]})`;
   if (S.sajuRatio === 100) return '사주 100%';
   if (S.statMode === 'balanced') return `사주 ${S.sajuRatio}% · 통계 안 씀`;
   return `사주 ${S.sajuRatio}% + 통계 ${100 - S.sajuRatio}%(${STAT_NAME[S.statMode]})`;
 }
 
 function fortuneCard(): string {
-  if (!S.profile || !latest()) return '';
+  if (!latest()) return '';
   const nx = nextDrawInfo(latest());
   const f = fortuneOf(nx.round);
   const left = daysLeft(nx.date);
-  const head = `<div class="eyebrow">제${nx.round}회 · ${fmtDay(nx.date)}${left > 0 ? ` · ${left}일 남음` : left === 0 ? ' · 오늘 추첨' : ''}</div><h2 class="big">이번 주 운명 번호</h2>`;
+  const head = `<div class="eyebrow">제${nx.round}회 · ${fmtDay(nx.date)}${left > 0 ? ` · ${left}일 남음` : left === 0 ? ' · 오늘 추첨' : ''}</div><h2 class="big">${S.profile ? '이번 주 운명 번호' : '이번 주 추천 번호'}</h2>`;
   if (!S.fortuneOpen)
     return `<section class="card fortune">${head}
-      <p class="desc">사주 여덟 글자와 당첨 기록 통계를 섞어 정해지는 한 세트예요 (${mixText()}). 비율은 번호 뽑기 탭에서 바꿔요.</p>
+      <p class="desc">${S.profile ? '사주 여덟 글자와 당첨 기록 통계를 섞어 정해지는 한 세트예요' : '사주 없이 당첨 기록 통계로 정해지는 한 세트예요'} (${mixText()}). 방식은 번호 뽑기 탭에서 바꿔요.</p>
       <button class="go" data-act="fortune-open">열어 보기</button></section>`;
-  const name = S.profile.name;
-  const saved = store.history(S.profile).some((h) => h.round === nx.round && h.sets.some((s) => s.join() === f.numbers.join()));
+  const saved = store.history(owner()).some((h) => h.round === nx.round && h.sets.some((s) => s.join() === f.numbers.join()));
   const els = ELEMENTS.filter((e) => f.elements[e] > 0).sort((a, b) => f.elements[b] - f.elements[a]);
   const anim = S.fortuneAnim;
   S.fortuneAnim = false;
   return `<section class="card fortune">${head}
     <div class="fortune-balls">${f.numbers.map((n, j) => ball(n, anim ? 'anim big' : 'big', anim ? j * 140 : undefined)).join('')}</div>
-    <div class="tags fortune-tags">${els.map((e) => `<span class="tag">${e} 기운 ${f.elements[e]}개</span>`).join('')}</div>
-    <p class="desc" style="margin:14px 0 0">${esc(name)}님의 운명 번호예요 (${mixText()}). 섞는 비율이나 통계 방식을 바꾸면 번호도 바뀌고, 다음 회차에도 바뀌어요.</p>
+    ${S.profile ? `<div class="tags fortune-tags">${els.map((e) => `<span class="tag">${e} 기운 ${f.elements[e]}개</span>`).join('')}</div>` : ''}
+    <p class="desc" style="margin:14px 0 0">${S.profile ? `${esc(S.profile.name)}님의 운명 번호예요` : '사주 없이 뽑은 이번 주 번호예요'} (${mixText()}). ${S.profile ? '섞는 비율이나 통계 방식' : '통계 방식'}을 바꾸면 번호도 바뀌고, 다음 회차에도 바뀌어요.</p>
     <div class="actions"><button class="btn2 primary" data-act="fortune-save" ${saved ? 'disabled' : ''}>${saved ? '저장됨' : '저장'}</button><button class="btn2" data-act="fortune-copy">복사하기</button></div>
   </section>`;
 }
 
 // ───────── 기록 카드 ─────────
 function historyCard(): string {
-  const list = S.profile ? store.history(S.profile) : [];
+  const list = store.history(owner());
   const byRound = new Map(S.draws.map((d) => [d.round, d]));
   const body = list.length
     ? `<div class="hist">${list.slice(0, 20).map((h) => {
@@ -286,8 +294,7 @@ function historyCard(): string {
 
 // ───────── 내 번호 (직접 등록) ─────────
 function myNumbersCard(): string {
-  if (!S.profile) return '';
-  const list = store.myNumbers(S.profile.id);
+  const list = store.myNumbers(owner().id);
   const l = latest();
   const rows = list.map((m) => {
     const r = l ? checkTicket(m.numbers, l) : null;
@@ -318,7 +325,7 @@ function backtestCard(): string {
   const head = `<h2>지난 회차에 샀다면?</h2>
     <p class="desc">회차마다 그 전 기록만 보고 지금 조건으로 ${S.sets}세트를 뽑아, 실제 당첨번호와 맞춰 봐요. 아무렇게나 고른 번호, 계산으로 나오는 값과 비교해요.</p>
     <div class="bt-ctrl">${seg('btRange', [[100, '최근 100회'], [300, '최근 300회'], [0, `전체 ${Math.max(0, S.draws.length - 1)}회`]], S.btRange)}
-      <button class="btn2 primary" data-act="backtest" ${S.profile ? '' : 'disabled'} style="flex:none;padding:9px 18px">맞춰 보기</button></div>
+      <button class="btn2 primary" data-act="backtest" style="flex:none;padding:9px 18px">맞춰 보기</button></div>
     ${S.btError ? `<div class="error">${esc(S.btError)}</div>` : ''}`;
   const r = S.bt;
   if (!r) return `<section class="card">${head}</section>`;
@@ -369,7 +376,7 @@ function render() {
     <header>
       <div class="brand"><div class="seal">命</div><h1>사주 로또</h1></div>
       <div class="hdr-right">
-        <span class="chip prof">${icon(ICON.person)}<select id="profileSel">${profiles.map((p) => `<option value="${p.id}" ${p.id === S.profile?.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}<option value="__new">+ 새 프로필</option></select></span>
+        <span class="chip prof">${icon(ICON.person)}<select id="profileSel">${profiles.map((p) => `<option value="${p.id}" ${p.id === S.profile?.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}<option value="__guest" ${S.profile ? '' : 'selected'}>사주 없이</option><option value="__new">+ 새 프로필</option></select></span>
         <button class="icon-btn" data-act="theme" title="화면 밝기" aria-label="화면 밝기">${icon(document.documentElement.dataset.theme === 'dark' ? ICON.sun : ICON.moon)}</button>
       </div>
     </header>
@@ -378,7 +385,7 @@ function render() {
     <p class="notice">로또는 무작위 추첨이라 어떤 번호든 1등 확률은 약 814만분의 1로 같아요. 재미로 즐겨 주세요.</p>
   </div>`;
   S.animate = false;
-  if (S.profile) store.saveSettings(S.profile.id, currentSettings());
+  store.saveSettings(owner().id, currentSettings());
 }
 
 function tabBody(): string {
@@ -386,7 +393,7 @@ function tabBody(): string {
   switch (S.tab) {
     case 'today': return grid(fortuneCard() + lastDrawCard(), sajuCard(S.profile), 'even');
     case 'pick': return `${grid(controlCard() + boardCard(), resultCard(), 'even')}
-      <div class="go-bar"><button class="go" data-act="go" ${S.profile ? '' : 'disabled'}>${S.profile ? (S.results.length ? '다시 뽑기' : '번호 뽑기') : '먼저 생년월일을 입력해 주세요'}</button>
+      <div class="go-bar"><button class="go" data-act="go">${S.results.length ? '다시 뽑기' : '번호 뽑기'}</button>
       ${S.error ? `<div class="error">${esc(S.error)}</div>` : ''}</div>`;
     case 'history': return grid(myNumbersCard(), historyCard(), 'even');
     case 'analysis': return grid(backtestCard(), statCard(), 'even');
@@ -416,7 +423,7 @@ window.addEventListener('popstate', () => {
 // ───────── 동작 ─────────
 function currentOptions() {
   return {
-    sajuRatio: S.sajuRatio / 100,
+    sajuRatio: S.profile ? S.sajuRatio / 100 : 0,
     statMode: S.statMode,
     fixed: Object.keys(S.board).filter((k) => S.board[+k] === 'fix').map(Number),
     excluded: Object.keys(S.board).filter((k) => S.board[+k] === 'ex').map(Number),
@@ -427,14 +434,13 @@ function currentOptions() {
 }
 
 function runBacktest() {
-  if (!S.profile) return;
   try {
     S.bt = backtest({
       draws: S.draws,
       lastRounds: S.btRange || S.draws.length - 1,
       statRange: S.statRange || undefined,
       options: currentOptions(),
-      elementCount: computeSaju(S.profile.birth).elementCount,
+      elementCount: elementCount(),
     });
     S.btError = '';
   } catch (e) {
@@ -444,10 +450,8 @@ function runBacktest() {
 }
 
 function generate() {
-  if (!S.profile) return;
   try {
-    const s = computeSaju(S.profile.birth);
-    S.results = recommend(currentOptions(), statDraws(), s.elementCount);
+    S.results = recommend(currentOptions(), statDraws(), elementCount());
     S.error = '';
     S.animate = true;
     S.savedIdx = [];
@@ -714,13 +718,13 @@ $app.addEventListener('click', (e) => {
   if (t.dataset.unmark) { delete S.board[Number(t.dataset.unmark)]; return render(); }
   if (t.dataset.star) {
     const i = Number(t.dataset.star);
-    if (!S.profile || !latest() || S.savedIdx.includes(i)) return;
-    store.addHistory({ profileId: S.profile.id, profileName: S.profile.name, round: nextDrawInfo(latest()).round, sets: [S.results[i].numbers] });
+    if (!latest() || S.savedIdx.includes(i)) return;
+    store.addHistory({ profileId: owner().id, profileName: owner().name, round: nextDrawInfo(latest()).round, sets: [S.results[i].numbers] });
     S.savedIdx = [...S.savedIdx, i];
     toast(`${String.fromCharCode(65 + i)}세트를 저장했어요`);
     return render();
   }
-  if (t.dataset.mydel && S.profile) { store.deleteMyNumber(S.profile.id, t.dataset.mydel); return render(); }
+  if (t.dataset.mydel) { store.deleteMyNumber(owner().id, t.dataset.mydel); return render(); }
   if (t.dataset.seg) {
     const v = t.dataset.val!;
     if (t.dataset.seg === 'statMode') S.statMode = v as StatMode;
@@ -738,14 +742,14 @@ $app.addEventListener('click', (e) => {
     case 'fortune-open': S.fortuneOpen = true; S.fortuneAnim = true; return render();
     case 'fortune-save':
     case 'fortune-copy': {
-      if (!S.profile || !latest()) return;
+      if (!latest()) return;
       const r = nextDrawInfo(latest()).round;
       const nums = fortuneOf(r).numbers;
       if (t.dataset.act === 'fortune-copy') {
         void navigator.clipboard.writeText(`제${r}회 운명 번호: ${nums.join(' ')}`).then(() => toast('복사했어요'));
         return;
       }
-      store.addHistory({ profileId: S.profile.id, profileName: S.profile.name, round: r, sets: [nums] });
+      store.addHistory({ profileId: owner().id, profileName: owner().name, round: r, sets: [nums] });
       toast('운명 번호를 기록에 저장했어요');
       return render();
     }
@@ -765,10 +769,10 @@ $app.addEventListener('click', (e) => {
       return render();
     }
     case 'save': {
-      if (!S.profile || !latest()) return;
+      if (!latest()) return;
       const rest = S.results.map((_, i) => i).filter((i) => !S.savedIdx.includes(i));
       if (!rest.length) return;
-      store.addHistory({ profileId: S.profile.id, profileName: S.profile.name, round: nextDrawInfo(latest()).round, sets: rest.map((i) => S.results[i].numbers) });
+      store.addHistory({ profileId: owner().id, profileName: owner().name, round: nextDrawInfo(latest()).round, sets: rest.map((i) => S.results[i].numbers) });
       S.savedIdx = S.results.map((_, i) => i);
       toast(`${rest.length}세트를 저장했어요 · 내 번호 탭에서 볼 수 있어요`);
       return render();
@@ -778,12 +782,12 @@ $app.addEventListener('click', (e) => {
 
 $app.addEventListener('submit', (e) => {
   const f = e.target as HTMLFormElement;
-  if (f.id !== 'myForm' || !S.profile) return;
+  if (f.id !== 'myForm') return;
   e.preventDefault();
   const d = new FormData(f);
   const nums = String(d.get('nums')).split(/\D+/).filter(Boolean).map(Number);
   try {
-    store.addMyNumber(S.profile.id, { label: String(d.get('label') ?? ''), numbers: nums });
+    store.addMyNumber(owner().id, { label: String(d.get('label') ?? ''), numbers: nums });
     S.myError = '';
     toast('내 번호를 등록했어요');
   } catch (x) {
@@ -798,14 +802,15 @@ $app.addEventListener('input', (e) => {
     S.sajuRatio = Number(t.value);
     document.getElementById('sajuP')!.textContent = String(S.sajuRatio);
     document.getElementById('statP')!.textContent = String(100 - S.sajuRatio);
-    if (S.profile) store.saveSettings(S.profile.id, currentSettings());
+    store.saveSettings(owner().id, currentSettings());
   }
 });
 
 $app.addEventListener('change', (e) => {
   const t = e.target as HTMLSelectElement;
   if (t.id !== 'profileSel') return;
-  if (t.value === '__new') { t.value = S.profile?.id ?? ''; return openProfileModal(); }
+  if (t.value === '__new') { t.value = S.profile?.id ?? '__guest'; return openProfileModal(); }
+  if (t.value === '__guest') { setProfile(null); return render(); }
   setProfile(store.profiles().find((p) => p.id === t.value) ?? null);
   render();
 });
@@ -824,11 +829,11 @@ async function init() {
   const have = new Set(base.map((d) => d.round));
   S.draws = [...base, ...store.extraDraws().filter((d) => !have.has(d.round))].sort((a, b) => a.round - b.round);
   const profiles = store.profiles();
-  setProfile(profiles.find((p) => p.id === store.currentProfileId()) ?? profiles[0] ?? null);
+  const cur = store.currentProfileId();
+  setProfile(profiles.find((p) => p.id === cur) ?? (cur === GUEST.id ? null : profiles[0]) ?? null);
   const h = location.hash.slice(1) as Tab;
   if (TABS.some(([k]) => k === h)) S.tab = h;
   render();
-  if (!S.profile) openProfileModal();
   void autoSync();
   // 앱을 켜 둔 채 토요일 밤을 넘겼거나 발표가 늦어졌을 때: 화면으로 돌아올 때마다 다시 확인
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') void autoSync(); });
