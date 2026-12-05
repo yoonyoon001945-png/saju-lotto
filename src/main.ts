@@ -227,15 +227,29 @@ function lastDrawCard(): string {
 }
 
 // ───────── 이번 주 운명 번호 ─────────
+const STAT_NAME: Record<StatMode, string> = { hot: '많이 나온 번호', cold: '덜 나온 번호', balanced: '통계 안 씀' };
+
+/** 번호 뽑기에서 고른 사주:통계 비율·통계 방식을 운명 번호에도 똑같이 쓴다 */
+function fortuneOf(round: number) {
+  return fortuneNumbers(computeSaju(S.profile!.birth), round, { draws: statDraws(), sajuRatio: S.sajuRatio / 100, statMode: S.statMode });
+}
+
+/** 지금 섞는 방식 한 줄 설명 */
+function mixText(): string {
+  if (S.sajuRatio === 100) return '사주 100%';
+  if (S.statMode === 'balanced') return `사주 ${S.sajuRatio}% · 통계 안 씀`;
+  return `사주 ${S.sajuRatio}% + 통계 ${100 - S.sajuRatio}%(${STAT_NAME[S.statMode]})`;
+}
+
 function fortuneCard(): string {
   if (!S.profile || !latest()) return '';
   const nx = nextDrawInfo(latest());
-  const f = fortuneNumbers(computeSaju(S.profile.birth), nx.round);
+  const f = fortuneOf(nx.round);
   const left = daysLeft(nx.date);
   const head = `<div class="eyebrow">제${nx.round}회 · ${fmtDay(nx.date)}${left > 0 ? ` · ${left}일 남음` : left === 0 ? ' · 오늘 추첨' : ''}</div><h2 class="big">이번 주 운명 번호</h2>`;
   if (!S.fortuneOpen)
     return `<section class="card fortune">${head}
-      <p class="desc">사주 여덟 글자와 회차로 정해지는 한 세트예요. 이번 주에는 언제 열어도 같아요.</p>
+      <p class="desc">사주 여덟 글자와 당첨 기록 통계를 섞어 정해지는 한 세트예요 (${mixText()}). 비율은 번호 뽑기 탭에서 바꿔요.</p>
       <button class="go" data-act="fortune-open">열어 보기</button></section>`;
   const name = S.profile.name;
   const saved = store.history(S.profile).some((h) => h.round === nx.round && h.sets.some((s) => s.join() === f.numbers.join()));
@@ -245,7 +259,7 @@ function fortuneCard(): string {
   return `<section class="card fortune">${head}
     <div class="fortune-balls">${f.numbers.map((n, j) => ball(n, anim ? 'anim big' : 'big', anim ? j * 140 : undefined)).join('')}</div>
     <div class="tags fortune-tags">${els.map((e) => `<span class="tag">${e} 기운 ${f.elements[e]}개</span>`).join('')}</div>
-    <p class="desc" style="margin:14px 0 0">${esc(name)}님 사주로 정해진 번호예요. 다음 주에 바뀌어요.</p>
+    <p class="desc" style="margin:14px 0 0">${esc(name)}님의 운명 번호예요 (${mixText()}). 섞는 비율이나 통계 방식을 바꾸면 번호도 바뀌고, 다음 회차에도 바뀌어요.</p>
     <div class="actions"><button class="btn2 primary" data-act="fortune-save" ${saved ? 'disabled' : ''}>${saved ? '저장됨' : '저장'}</button><button class="btn2" data-act="fortune-copy">복사하기</button></div>
   </section>`;
 }
@@ -726,7 +740,7 @@ $app.addEventListener('click', (e) => {
     case 'fortune-copy': {
       if (!S.profile || !latest()) return;
       const r = nextDrawInfo(latest()).round;
-      const nums = fortuneNumbers(computeSaju(S.profile.birth), r).numbers;
+      const nums = fortuneOf(r).numbers;
       if (t.dataset.act === 'fortune-copy') {
         void navigator.clipboard.writeText(`제${r}회 운명 번호: ${nums.join(' ')}`).then(() => toast('복사했어요'));
         return;

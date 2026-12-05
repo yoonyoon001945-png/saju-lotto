@@ -1,5 +1,6 @@
 import type { Element, Saju } from './saju';
-import { recommend, seededRng } from './recommend';
+import { recommend, seededRng, type StatMode } from './recommend';
+import type { Draw } from './draws';
 
 export interface Fortune {
   numbers: number[];
@@ -16,15 +17,26 @@ function hash(s: string): number {
   return h >>> 0;
 }
 
+/** 사주와 섞을 통계. 번호 뽑기 탭에서 고른 비율·통계 방식과 같은 값을 넣는다 */
+export interface FortuneMix {
+  draws: Draw[];
+  /** 0~1. 1이면 사주만 */
+  sajuRatio: number;
+  statMode: StatMode;
+}
+
 /**
- * 이번 주 운명 번호: 사주 여덟 글자와 회차 번호만으로 정해지는 1세트.
- * 같은 사람이 같은 회차에 몇 번을 눌러도 같은 번호가 나온다. 통계는 쓰지 않고 사주 기운만 반영한다.
+ * 이번 주 운명 번호: 사주 여덟 글자·회차·내가 정한 섞는 비율로 정해지는 1세트.
+ * 같은 조건이면 몇 번을 눌러도 같은 번호가 나온다. mix 를 주면 번호 뽑기와 똑같이
+ * 사주 기운과 당첨 기록 통계를 그 비율로 섞고, 안 주면 사주 기운만 쓴다.
  */
-export function fortuneNumbers(saju: Saju, round: number): Fortune {
-  const key = saju.pillars.map((p) => p.stem + p.branch).join('') + '|' + round;
+export function fortuneNumbers(saju: Saju, round: number, mix?: FortuneMix): Fortune {
+  const m = mix ?? { draws: [], sajuRatio: 1, statMode: 'balanced' as const };
+  // 섞는 방식이 달라지면 번호도 달라지게 씨앗에 넣는다 (사주만 쓸 땐 예전 번호 그대로)
+  const key = saju.pillars.map((p) => p.stem + p.branch).join('') + '|' + round + (mix ? `|${m.sajuRatio}|${m.statMode}` : '');
   const [set] = recommend(
-    { sajuRatio: 1, statMode: 'balanced', fixed: [], excluded: [], oddEven: 'any', sets: 1 },
-    [],
+    { sajuRatio: m.sajuRatio, statMode: m.statMode, fixed: [], excluded: [], oddEven: 'any', sets: 1 },
+    m.draws,
     saju.elementCount,
     seededRng(hash(key)),
   );

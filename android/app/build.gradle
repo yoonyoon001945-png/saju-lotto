@@ -22,8 +22,25 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    // 릴리스 서명: 비밀값은 환경변수로만 받는다 (코드·저장소에 적지 않음).
+    // 환경변수가 없으면(로컬 일반 빌드) 서명 없이 만들고, 배포용은 CI 가 반드시 4개를 채운다.
+    def ksPath = System.getenv("SAJU_KEYSTORE_PATH")
+    def hasSigning = ksPath != null && !ksPath.isEmpty()
+    signingConfigs {
+        if (hasSigning) {
+            release {
+                storeFile file(ksPath)
+                storePassword System.getenv("SAJU_KEYSTORE_PASSWORD")
+                keyAlias System.getenv("SAJU_KEY_ALIAS")
+                keyPassword System.getenv("SAJU_KEY_PASSWORD")
+            }
+        }
+    }
     buildTypes {
         release {
+            if (hasSigning) {
+                signingConfig signingConfigs.release
+            }
             minifyEnabled true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
