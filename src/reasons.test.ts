@@ -1,68 +1,73 @@
 import { describe, expect, it } from 'vitest';
 import type { Draw } from './draws';
-import { explainSet, mixSummary } from './reasons';
+import { analyzeSets, mixSummary } from './reasons';
 import { NO_SAJU } from './guest';
 import type { Element } from './saju';
+import type { StatMode } from './recommend';
 
 const draw = (round: number, numbers: number[]): Draw => ({ round, numbers, bonus: 45, date: '2026-01-01' });
 // 7은 3번 모두 나옴, 1은 첫 회차에만 나옴
 const DRAWS = [draw(1, [1, 7, 10, 20, 30, 40]), draw(2, [7, 11, 21, 31, 41, 42]), draw(3, [7, 12, 22, 32, 43, 44])];
 // 목이 많고 화가 0 → 화(끝자리 2·7)가 부족
 const SAJU: Record<Element, number> = { 목: 4, 화: 0, 토: 2, 금: 1, 수: 1 };
+const base = { sajuRatio: 0.6, statMode: 'hot' as StatMode, fixed: [] as number[], draws: DRAWS, elementCount: SAJU };
+const text = (sets: number[][], ctx = base) => analyzeSets(sets, ctx).join('\n');
 
-const base = { sajuRatio: 0.6, statMode: 'hot' as const, fixed: [] as number[], draws: DRAWS, elementCount: SAJU };
-
-describe('번호별 근거', () => {
-  it('고정수는 "직접 고른 번호"라고만 말한다', () => {
-    const r = explainSet([5, 7, 10, 20, 30, 40], { ...base, fixed: [5] });
-    expect(r[0].number).toBe(5);
-    expect(r[0].lines).toEqual(['직접 고른 번호']);
+describe('전체 분석 요약', () => {
+  it('사주: 부족한 기운 번호가 몇 개인지와 무작위 기준을 알려 준다', () => {
+    // 화(끝자리 2·7): 7, 12 → 6개 중 2개
+    const t = text([[7, 12, 3, 5, 15, 25]]);
+    expect(t).toContain('화');
+    expect(t).toContain('6개 중 2개');
+    expect(t).toContain('20%');
   });
 
-  it('사주에서 부족한 오행의 번호는 부족하다고 알려 준다', () => {
-    const r = explainSet([7], { ...base });
-    expect(r[0].lines.some((l) => l.includes('화') && l.includes('부족'))).toBe(true);
+  it('통계 많이 나온 방식: 뽑힌 번호의 평균 출현 횟수를 전체 평균과 견준다', () => {
+    // 7:3회, 1:1회 → 평균 2.0회
+    const t = text([[1, 7]]);
+    expect(t).toContain('평균 2.0회');
   });
 
-  it('사주에서 가장 많은 오행의 번호는 많다고 알려 준다', () => {
-    // 3 → 목(끝자리 3·8)
-    const r = explainSet([3], { ...base });
-    expect(r[0].lines.some((l) => l.includes('목') && l.includes('많'))).toBe(true);
-  });
-
-  it('통계 많이 나온 방식: 출현 횟수를 적는다', () => {
-    const r = explainSet([7], { ...base });
-    expect(r[0].lines.some((l) => l.includes('3회') && l.includes('3회차 중'))).toBe(true);
-  });
-
-  it('덜 나온 방식: 마지막 출현 이후 몇 회차인지 적는다', () => {
-    const r = explainSet([1], { ...base, statMode: 'cold' });
-    expect(r[0].lines.some((l) => l.includes('2회차') && l.includes('안 나왔'))).toBe(true);
-  });
-
-  it('한 번도 안 나온 번호는 그렇게 적는다', () => {
-    const r = explainSet([2], { ...base, statMode: 'cold' });
-    expect(r[0].lines.some((l) => l.includes('한 번도'))).toBe(true);
+  it('덜 나온 방식: 안 나온 회차 평균을 적는다', () => {
+    // 1은 마지막 출현 1회차 → 2회차째, 7은 3회차 → 0회차 → 평균 1.0
+    const t = text([[1, 7]], { ...base, statMode: 'cold' });
+    expect(t).toContain('평균 1.0회차');
   });
 
   it('통계를 안 쓰면 통계 줄이 없다', () => {
-    const r = explainSet([7], { ...base, statMode: 'balanced' });
-    expect(r[0].lines.every((l) => !l.includes('회'))).toBe(true);
+    expect(text([[1, 7]], { ...base, statMode: 'balanced' })).not.toContain('출현');
   });
 
-  it('사주 비중이 0이면 사주 줄이 없다', () => {
-    const r = explainSet([7], { ...base, sajuRatio: 0 });
-    expect(r[0].lines.every((l) => !l.includes('부족') && !l.includes('많'))).toBe(true);
+  it('사주 비중이 0이거나 사주가 없으면 사주 줄이 없다', () => {
+    expect(text([[7]], { ...base, sajuRatio: 0 })).not.toContain('부족');
+    expect(text([[7]], { ...base, elementCount: NO_SAJU })).not.toContain('부족');
   });
 
-  it('사주가 없으면(사주 없이) 사주 줄이 없다', () => {
-    const r = explainSet([7], { ...base, elementCount: NO_SAJU });
-    expect(r[0].lines.every((l) => !l.includes('부족') && !l.includes('많'))).toBe(true);
+  it('고정수는 사주·통계 계산에서 빼고 따로 알려 준다', () => {
+    const t = text([[7, 12]], { ...base, fixed: [7] });
+    expect(t).toContain('직접 고른 번호 1개');
+    expect(t).toContain('1개 중 1개'); // 12만 계산
   });
 
-  it('줄이 하나도 없는 번호는 "무작위로 뽑힘"을 적는다', () => {
-    const r = explainSet([2], { ...base, statMode: 'balanced', sajuRatio: 0 });
-    expect(r[0].lines).toEqual(['조건 안에서 무작위로 뽑혔어요']);
+  it('홀짝과 합계를 요약한다', () => {
+    const t = text([[1, 2, 3, 4, 5, 6], [10, 11, 12, 13, 14, 15]]);
+    expect(t).toContain('홀수 6개');
+    expect(t).toContain('짝수 6개');
+    expect(t).toContain('21~75');
+  });
+
+  it('여러 세트에 겹친 번호를 알려 준다', () => {
+    const t = text([[1, 2, 3], [3, 4, 5]]);
+    expect(t).toContain('3(2번)');
+  });
+
+  it('세트가 하나면 겹침 줄이 없다', () => {
+    expect(text([[1, 2, 3, 4, 5, 6]])).not.toContain('겹');
+  });
+
+  it('세트 수가 많아도 줄 수가 늘지 않는다', () => {
+    const many = Array.from({ length: 10 }, (_, i) => [1 + i, 11 + i, 21 + i, 31 + i, 41 + (i % 5), 5]);
+    expect(analyzeSets(many, base).length).toBeLessThanOrEqual(6);
   });
 });
 
