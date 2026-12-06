@@ -83,7 +83,9 @@ jobs:
         run: |
           apk=android/app/build/outputs/apk/release/app-release.apk
           test -f "$apk"   # 서명이 안 되면 파일 이름이 app-release-unsigned.apk 라서 여기서 멈춘다
-          "$ANDROID_HOME"/build-tools/*/apksigner verify --verbose "$apk"
+          # 서버에 build-tools 폴더가 여러 개라서 가장 새 버전 하나를 고른다
+          signer=$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          "$signer" verify --verbose "$apk"
           cp "$apk" SajuLotto-Android.apk
           gh release upload "$TAG" SajuLotto-Android.apk --clobber
       - name: 서명 키 지우기
