@@ -114,3 +114,68 @@ describe('저장 기록은 프로필별', () => {
     expect(s.history()).toEqual([]);
   });
 });
+
+// 백업: 앱을 지우거나 폰을 바꿔도 프로필·기록·내 번호를 파일 하나로 옮긴다
+describe('백업 내보내기·가져오기', () => {
+  const birth = { calendar: 'solar' as const, year: 1985, month: 3, day: 15, hour: 9, minute: 30, place: '부산' };
+  const settings = { sajuRatio: 70, statMode: 'cold' as const, statRange: 100, oddEven: '4:2' as const, sumMode: 'any' as const, sets: 3, fixed: [7], excluded: [13] };
+
+  function filled() {
+    const s = createStore(memoryKV());
+    const p = s.saveProfile({ name: '나', birth });
+    s.addHistory({ profileId: p.id, profileName: p.name, round: 1253, sets: [[1, 2, 3, 4, 5, 6]] });
+    s.addHistory({ profileId: 'guest', profileName: '사주 없이', round: 1253, sets: [[7, 8, 9, 10, 11, 12]] });
+    s.addMyNumber(p.id, { label: '생일', numbers: [3, 15, 19, 21, 30, 44] });
+    s.saveSettings(p.id, settings);
+    s.setCurrentProfileId(p.id);
+    return { s, p };
+  }
+
+  it('내보낸 글을 빈 앱에 가져오면 프로필·기록·내 번호·조건이 그대로 돌아온다', () => {
+    const { s, p } = filled();
+    const fresh = createStore(memoryKV());
+    const r = fresh.importBackup(s.exportBackup());
+    expect(r).toEqual({ profiles: 1, history: 2, myNumbers: 1 });
+    expect(fresh.profiles()).toEqual([p]);
+    expect(fresh.history(p)).toHaveLength(1);
+    expect(fresh.history({ id: 'guest', name: '사주 없이' })).toHaveLength(1);
+    expect(fresh.myNumbers(p.id).map((m) => m.numbers)).toEqual([[3, 15, 19, 21, 30, 44]]);
+    expect(fresh.settings(p.id)).toEqual(settings);
+    expect(fresh.currentProfileId()).toBe(p.id);
+  });
+
+  it('같은 백업을 두 번 가져와도 겹쳐서 늘어나지 않는다', () => {
+    const { s } = filled();
+    const text = s.exportBackup();
+    const fresh = createStore(memoryKV());
+    fresh.importBackup(text);
+    const again = fresh.importBackup(text);
+    expect(again).toEqual({ profiles: 0, history: 0, myNumbers: 0 });
+    expect(fresh.profiles()).toHaveLength(1);
+    expect(fresh.history()).toHaveLength(2);
+  });
+
+  it('이미 있는 프로필은 덮어쓰지 않고, 없는 것만 더한다', () => {
+    const { s } = filled();
+    const text = s.exportBackup();
+    const other = createStore(memoryKV());
+    const mine = other.saveProfile({ name: '다른 사람', birth });
+    other.importBackup(text);
+    expect(other.profiles().map((p) => p.name).sort()).toEqual(['나', '다른 사람']);
+    expect(other.profiles().find((p) => p.id === mine.id)?.name).toBe('다른 사람');
+  });
+
+  it('백업이 아닌 글이나 깨진 글은 알기 쉬운 오류로 거절하고 아무것도 바꾸지 않는다', () => {
+    const s = createStore(memoryKV());
+    s.saveProfile({ name: '나', birth });
+    expect(() => s.importBackup('안녕')).toThrow('백업 파일이 아니에요');
+    expect(() => s.importBackup('{"app":"다른앱"}')).toThrow('백업 파일이 아니에요');
+    expect(() => s.importBackup(JSON.stringify({ app: 'saju-lotto', version: 1, profiles: 'x' }))).toThrow('백업 파일이 아니에요');
+    expect(s.profiles()).toHaveLength(1);
+  });
+
+  it('더 새로운 버전의 백업은 안내와 함께 거절한다', () => {
+    const s = createStore(memoryKV());
+    expect(() => s.importBackup(JSON.stringify({ app: 'saju-lotto', version: 99 }))).toThrow('새 버전');
+  });
+});

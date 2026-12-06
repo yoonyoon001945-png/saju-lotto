@@ -22,6 +22,10 @@ export interface HistoryEntry { id: string; profileId?: string; profileName: str
 
 const K = { profiles: 'saju-lotto:profiles', history: 'saju-lotto:history', draws: 'saju-lotto:extra-draws', current: 'saju-lotto:current', theme: 'saju-lotto:theme', settings: 'saju-lotto:settings', mine: 'saju-lotto:my-numbers' };
 
+/** 백업 파일 형식 버전. 구조를 바꾸면 올린다 */
+const BACKUP_VERSION = 1;
+const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+
 const newId = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
 
 export function createStore(kv: KV) {
@@ -92,6 +96,61 @@ export function createStore(kv: KV) {
     /** 앱에서 새로 받은 회차 (public/draws.json 에 없는 것) */
     extraDraws: () => read<Draw[]>(K.draws, []),
     saveExtraDraws: (d: Draw[]) => write(K.draws, d),
+
+    /** 프로필·기록·조건·내 번호를 글 하나로 (받아 온 당첨 기록은 앱이 다시 받으니 빼고, 화면 밝기도 뺀다) */
+    exportBackup(): string {
+      return JSON.stringify({
+        app: 'saju-lotto',
+        version: BACKUP_VERSION,
+        exportedAt: new Date().toISOString(),
+        profiles: read<Profile[]>(K.profiles, []),
+        history: read<HistoryEntry[]>(K.history, []),
+        settings: read<Record<string, Settings>>(K.settings, {}),
+        myNumbers: read<Record<string, MyNumber[]>>(K.mine, {}),
+        current: read<string | null>(K.current, null),
+      }, null, 2);
+    },
+    /**
+     * 백업을 합쳐 넣는다. 같은 id 는 지금 있는 것을 지키고 없는 것만 더하므로 몇 번 가져와도 늘어나지 않는다.
+     * 백업이 잘못됐으면 아무것도 바꾸지 않고 오류를 던진다. 새로 더해진 개수를 돌려준다.
+     */
+    importBackup(text: string): { profiles: number; history: number; myNumbers: number } {
+      const bad = () => new Error('백업 파일이 아니에요. 사주 로또에서 내보낸 파일을 골라 주세요.');
+      let d: unknown;
+      try { d = JSON.parse(text); } catch { throw bad(); }
+      if (!isObj(d) || d.app !== 'saju-lotto') throw bad();
+      if (typeof d.version === 'number' && d.version > BACKUP_VERSION) throw new Error('더 새 버전에서 만든 백업이에요. 앱을 새 버전으로 바꾼 뒤 다시 해 주세요.');
+      const { profiles = [], history = [], settings = {}, myNumbers = {} } = d;
+      if (!Array.isArray(profiles) || !Array.isArray(history) || !isObj(settings) || !isObj(myNumbers)) throw bad();
+      if (!profiles.every((p) => isObj(p) && typeof p.id === 'string' && typeof p.name === 'string' && isObj(p.birth))) throw bad();
+      if (!history.every((h) => isObj(h) && typeof h.id === 'string' && Array.isArray(h.sets))) throw bad();
+      if (!Object.values(myNumbers).every((l) => Array.isArray(l) && l.every((m) => isObj(m) && typeof m.id === 'string' && Array.isArray(m.numbers)))) throw bad();
+
+      const haveP = read<Profile[]>(K.profiles, []);
+      const newP = (profiles as Profile[]).filter((p) => !haveP.some((x) => x.id === p.id));
+      write(K.profiles, [...haveP, ...newP]);
+
+      const haveH = read<HistoryEntry[]>(K.history, []);
+      const newH = (history as HistoryEntry[]).filter((h) => !haveH.some((x) => x.id === h.id));
+      write(K.history, [...haveH, ...newH].sort((a, b) => b.createdAt.localeCompare(a.createdAt)));
+
+      const st = read<Record<string, Settings>>(K.settings, {});
+      for (const [id, v] of Object.entries(settings)) if (!(id in st)) st[id] = v as Settings;
+      write(K.settings, st);
+
+      const mn = read<Record<string, MyNumber[]>>(K.mine, {});
+      let addedM = 0;
+      for (const [id, list] of Object.entries(myNumbers) as [string, MyNumber[]][]) {
+        const have = mn[id] ?? [];
+        const fresh = list.filter((m) => !have.some((x) => x.id === m.id));
+        addedM += fresh.length;
+        mn[id] = [...have, ...fresh];
+      }
+      write(K.mine, mn);
+
+      if (typeof d.current === 'string' && read<string | null>(K.current, null) === null) write(K.current, d.current);
+      return { profiles: newP.length, history: newH.length, myNumbers: addedM };
+    },
 
     theme: () => read<'light' | 'dark'>(K.theme, 'light'),
     setTheme: (t: 'light' | 'dark') => write(K.theme, t),

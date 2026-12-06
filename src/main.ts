@@ -20,6 +20,7 @@ const $app = document.getElementById('app')!;
 const S = {
   draws: [] as Draw[],
   profile: null as Profile | null,
+  backupMsg: '',
   sajuRatio: 60,
   statMode: 'hot' as StatMode,
   statRange: 0, // 0 = 전체, 아니면 최근 N회
@@ -317,6 +318,31 @@ function myNumbersCard(): string {
   </section>`;
 }
 
+// ───────── 백업 카드 ─────────
+function backupCard(): string {
+  return `<section class="card"><h2>백업·옮기기</h2>
+    <p class="desc">앱을 지우거나 폰을 바꿀 때를 대비해, 프로필·저장 기록·내 번호·조건을 글 하나로 옮길 수 있어요. 백업 글을 복사해 나에게 메시지로 보내 두세요.</p>
+    <div class="actions"><button class="btn2 primary" data-act="backup-copy">백업 글 복사</button><button class="btn2" data-act="backup-save">파일로 저장</button></div>
+    <label class="blabel" for="backupText">가져오기: 백업 글을 붙여 넣거나 파일을 골라 주세요</label>
+    <textarea id="backupText" class="backup-text" rows="3" placeholder="여기에 붙여 넣기"></textarea>
+    <div class="actions"><button class="btn2 primary" data-act="backup-import">가져오기</button><label class="btn2 file-btn">파일 고르기<input type="file" id="backupFile" accept=".json,application/json,text/plain" hidden></label></div>
+    ${S.backupMsg ? `<div class="${S.backupMsg.startsWith('✓') ? 'hint-line' : 'error'}" style="text-align:left">${esc(S.backupMsg)}</div>` : ''}
+    <p class="hint-line">같은 백업을 여러 번 가져와도 겹치지 않고, 지금 있는 것은 그대로 두고 없는 것만 더해요.</p>
+  </section>`;
+}
+
+/** 백업 글을 가져와 합치고 화면을 다시 그린다 */
+function importBackup(text: string) {
+  try {
+    const r = store.importBackup(text);
+    if (!S.profile && store.profiles().length) setProfile(store.profiles()[0]);
+    S.backupMsg = `✓ 프로필 ${r.profiles}개, 저장 기록 ${r.history}개, 내 번호 ${r.myNumbers}개를 더했어요.`;
+  } catch (e) {
+    S.backupMsg = (e as Error).message;
+  }
+  render();
+}
+
 // ───────── 시뮬레이션 카드 ─────────
 const pct = (x: number) => `${(x * 100).toFixed(x < 0.1 ? 2 : 1)}%`;
 const fmtOdds = (p: number) => `${Math.round(1 / p).toLocaleString()}분의 1`;
@@ -395,7 +421,7 @@ function tabBody(): string {
     case 'pick': return `${grid(controlCard() + boardCard(), resultCard(), 'even')}
       <div class="go-bar"><button class="go" data-act="go">${S.results.length ? '다시 뽑기' : '번호 뽑기'}</button>
       ${S.error ? `<div class="error">${esc(S.error)}</div>` : ''}</div>`;
-    case 'history': return grid(myNumbersCard(), historyCard(), 'even');
+    case 'history': return grid(myNumbersCard() + backupCard(), historyCard(), 'even');
     case 'analysis': return grid(backtestCard(), statCard(), 'even');
   }
 }
@@ -739,6 +765,20 @@ $app.addEventListener('click', (e) => {
     return render();
   }
   switch (t.dataset.act) {
+    case 'backup-copy': {
+      void navigator.clipboard.writeText(store.exportBackup()).then(() => toast('백업 글을 복사했어요. 나에게 메시지로 보내 두세요'), () => toast('복사하지 못했어요. 파일로 저장해 보세요'));
+      return;
+    }
+    case 'backup-save': {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([store.exportBackup()], { type: 'application/json' }));
+      a.download = `사주로또-백업-${new Date().toISOString().slice(0, 10)}.json`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+      toast('파일로 저장했어요. 폰에서는 안 될 수 있으니 백업 글 복사를 써 주세요');
+      return;
+    }
+    case 'backup-import': return importBackup((document.getElementById('backupText') as HTMLTextAreaElement).value);
     case 'fortune-open': S.fortuneOpen = true; S.fortuneAnim = true; return render();
     case 'fortune-save':
     case 'fortune-copy': {
@@ -808,6 +848,11 @@ $app.addEventListener('input', (e) => {
 
 $app.addEventListener('change', (e) => {
   const t = e.target as HTMLSelectElement;
+  if (t.id === 'backupFile') {
+    const f = (t as unknown as HTMLInputElement).files?.[0];
+    if (f) void f.text().then(importBackup);
+    return;
+  }
   if (t.id !== 'profileSel') return;
   if (t.value === '__new') { t.value = S.profile?.id ?? '__guest'; return openProfileModal(); }
   if (t.value === '__guest') { setProfile(null); return render(); }

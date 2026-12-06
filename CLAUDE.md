@@ -43,7 +43,7 @@
 - `npm run bench` : 실제 1~최신 회차로 시뮬레이션 속도·결과 측정
 - `npm run update-data` : `public/draws.json` 에 새 회차 추가 (설치판 새로 낼 때 기본 데이터 갱신용)
 - `npm run icons` : `assets/icon-only.png` 로 PC 아이콘 만들기 (안드로이드는 생성된 mipmap 을 `android/app/src/main/res` 에 복사)
-- 설치 파일 내기: `package.json`·`src-tauri/tauri.conf.json` 버전을 올리고 `git tag vX.Y.Z` → `git push --tags`. GitHub Actions(`.github/workflows/release.yml`)가 `SajuLotto.exe`(PC: 설치 없이 바로 실행, 사용자 결정 2026-12-05), `SajuLotto-Android.apk` 를 릴리스에 올린다. 릴리스는 초안으로 만들고 **두 파일이 다 올라간 뒤에만 공개** (사용자 요구: PC·모바일 둘 다 함께). 소스 저장소는 공개로 두고 같은 저장소 릴리스에 올린다 (사용자 결정 2026-12-05: 소스는 중요하지 않음. 비공개 소스+별도 배포 저장소 방식은 토큰·서명 키 준비가 번거로워 접음). 안드로이드는 지금 debug 서명이라 빌드마다 서명이 달라 덮어 설치가 안 되고, 지웠다 다시 깔아야 한다 (앱 안 프로필·기록은 지울 때 사라짐). 고치려면 고정 서명 키가 필요 — `android/app/build.gradle` 에 환경변수 기반 서명 설정은 이미 들어 있음
+- 설치 파일 내기: `package.json`·`src-tauri/tauri.conf.json` 버전을 올리고 `git tag vX.Y.Z` → `git push --tags`. GitHub Actions(`.github/workflows/release.yml`)가 `SajuLotto.exe`(PC: 설치 없이 바로 실행, 사용자 결정 2026-12-05), `SajuLotto-Android.apk` 를 릴리스에 올린다. 릴리스는 초안으로 만들고 **두 파일이 다 올라간 뒤에만 공개** (사용자 요구: PC·모바일 둘 다 함께). 소스 저장소는 공개로 두고 같은 저장소 릴리스에 올린다 (사용자 결정 2026-12-05: 소스는 중요하지 않음. 비공개 소스+별도 배포 저장소 방식은 토큰·서명 키 준비가 번거로워 접음). 안드로이드는 v0.1.4부터 **고정 서명 키**(이 컴퓨터 `~/saju-lotto-signing/release.jks` + 비밀번호 `signing.env`, GitHub 비밀값 ANDROID_KEYSTORE_B64·ANDROID_KEYSTORE_PASSWORD·ANDROID_KEY_ALIAS·ANDROID_KEY_PASSWORD)로 서명해서 덮어 설치(업데이트)가 된다. **키 파일을 잃으면 업데이트가 끊기니 백업 필수**. v0.1.3 이하(debug 서명)에서 올라올 때만 한 번 지우고 다시 깔아야 한다. 빌드할 때 `npm run update-data` 로 기본 당첨 기록을 최신으로 갱신한다(못 받아도 계속)
 - GitHub CLI: `C:\Program Files\GitHub CLI\gh.exe` (PATH 에 없을 수 있음). 저장소 https://github.com/yoonyoon001945-png/saju-lotto (공개)
 
 ## 구조
@@ -51,6 +51,7 @@
 - `src/backtest.ts` 회차별 시뮬레이션 (각 회차는 그 이전 기록만 사용) · `src/store.ts` 프로필·기록·프로필별 조건·내 번호(localStorage)
 - `src/fortune.ts` 이번 주 운명 번호 (사주 8글자 + 회차 + 번호 뽑기에서 고른 사주:통계 비율·통계 방식으로 씨앗을 만든 1세트. 번호 뽑기와 같은 추천 엔진을 써서 사주와 통계가 섞임. 조건이 같으면 언제 열어도 같은 번호)
 - `src/birthText.ts` 생년월일·시간 한 줄 읽기(19850315, 오후 3시 20분 등)와 띠 시간대(자시~해시) → 한국 시계 시각 역산
+- `src/store.ts` 의 exportBackup/importBackup: 프로필·기록·조건·내 번호를 글 하나로 내보내고, 같은 id 는 지키며 없는 것만 합쳐 가져온다 (내 번호 탭 '백업·옮기기'. 안드로이드는 파일 다운로드가 안 돼 복사·붙여넣기가 기본)
 - `src/guest.ts` '사주 없이' 보관함 이름·빈 오행(NO_SAJU)
 - `src/places.ts` 태어난 곳: 국내(남한) 17개 시·도 → 시·군 경도, 글자 찾기. 해외·북한은 없음(사용자 결정 2026-12-06 '국내 기준으로만'), 예전 저장값(busan 등)도 읽음
 - `src/board.ts` 번호판 고정수(최대 5)·제외수 규칙 · `src/net.ts` 동행복권 통신(개발/PC/안드로이드)

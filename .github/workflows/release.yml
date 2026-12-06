@@ -1,5 +1,6 @@
 # 설치 파일 만들기: v로 시작하는 태그(예: v0.1.0)를 올리면
 # GitHub 서버가 윈도우 실행 파일(설치 없이 바로 실행하는 .exe)과 안드로이드 앱(.apk)을 만들어 릴리스 페이지에 올린다.
+# 안드로이드는 고정 서명 키(저장소 비밀값)로 서명해서, 새 버전을 앱 위에 덮어 설치(업데이트)할 수 있다.
 # 릴리스는 숨김(초안)으로 만들고, PC·안드로이드 파일이 둘 다 올라간 뒤에만 공개한다 (작업실 페이지에 반쪽짜리가 보이지 않게).
 # GitHub는 배포만 맡고, 앱은 설치 뒤 동행복권에서 직접 새 회차를 받는다.
 name: 설치 파일 만들기
@@ -37,6 +38,9 @@ jobs:
       - uses: swatinem/rust-cache@v2
         with: { workspaces: src-tauri }
       - run: npm ci
+      - name: 기본 당첨 기록을 최신 회차까지 갱신 (못 받아도 계속)
+        shell: bash
+        run: npm run update-data || echo "새 회차를 못 받아서 들어 있는 기본 기록 그대로 씁니다"
       # 설치 프로그램으로 묶지 않고 실행 파일 하나만 만든다
       - run: npx tauri build --no-bundle
       - name: 올리기
@@ -57,14 +61,34 @@ jobs:
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 21 }
       - run: npm ci
+      - name: 기본 당첨 기록을 최신 회차까지 갱신 (못 받아도 계속)
+        shell: bash
+        run: npm run update-data || echo "새 회차를 못 받아서 들어 있는 기본 기록 그대로 씁니다"
       - run: npm run build && npx cap sync android
-      - name: APK 만들기
-        working-directory: android
-        run: chmod +x gradlew && ./gradlew assembleDebug --no-daemon
-      - name: 올리기
+      - name: 서명 키 복원
+        env:
+          KS_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
         run: |
-          cp android/app/build/outputs/apk/debug/app-debug.apk SajuLotto-Android.apk
+          [ -n "$KS_B64" ] || { echo "ANDROID_KEYSTORE_B64 비밀값이 없습니다"; exit 1; }
+          echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+      - name: 서명된 APK 만들기
+        working-directory: android
+        env:
+          SAJU_KEYSTORE_PATH: ${{ runner.temp }}/release.jks
+          SAJU_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          SAJU_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          SAJU_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: chmod +x gradlew && ./gradlew assembleRelease --no-daemon
+      - name: 서명 확인 후 올리기
+        run: |
+          apk=android/app/build/outputs/apk/release/app-release.apk
+          test -f "$apk"   # 서명이 안 되면 파일 이름이 app-release-unsigned.apk 라서 여기서 멈춘다
+          "$ANDROID_HOME"/build-tools/*/apksigner verify --verbose "$apk"
+          cp "$apk" SajuLotto-Android.apk
           gh release upload "$TAG" SajuLotto-Android.apk --clobber
+      - name: 서명 키 지우기
+        if: always()
+        run: rm -f "$RUNNER_TEMP/release.jks"
 
   publish:
     name: 두 파일이 다 올라가면 공개

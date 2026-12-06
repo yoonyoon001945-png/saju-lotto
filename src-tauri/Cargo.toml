@@ -1,6 +1,6 @@
 [package]
 name = "saju-lotto"
-version = "0.1.3"
+version = "0.1.4"
 description = "사주 로또 번호 추천기"
 edition = "2021"
 
