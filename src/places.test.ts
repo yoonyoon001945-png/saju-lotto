@@ -3,10 +3,10 @@ import { findPlace, placeLabel, REGIONS, searchPlaces } from './places';
 import { computeSaju } from './saju';
 
 describe('태어난 곳 (전국 시·군)', () => {
-  it('17개 시·도와 북한이 있다', () => {
+  it('국내 17개 시·도만 있다', () => {
     expect(REGIONS.map((r) => r.name)).toEqual([
       '서울', '부산', '대구', '인천', '광주', '대전', '울산', '세종',
-      '경기', '강원', '충북', '충남', '전북', '전남', '경북', '경남', '제주', '북한',
+      '경기', '강원', '충북', '충남', '전북', '전남', '경북', '경남', '제주',
     ]);
   });
 
@@ -41,11 +41,9 @@ describe('태어난 곳 (전국 시·군)', () => {
     expect(placeLabel(findPlace('제주'))).toBe('제주');
   });
 
-  it('북한 출생: 평양 시계(2015~2018년 UTC+8:30)로 읽는다', () => {
-    // 2016-06-01 10:00 평양 시계 = 01:30 세계시 → 태양 시각 09:53 (경도 125.75°)
-    const c = computeSaju({ calendar: 'solar', year: 2016, month: 6, day: 1, hour: 10, place: '북한 평양' }).correction!;
-    expect(c.minutes).toBe(-7);
-    expect(c.place).toBe('북한 평양');
+  it('북한 도시는 없다: 예전에 저장된 값이 있어도 서울로 읽는다', () => {
+    expect(searchPlaces('평양')).toEqual([]);
+    expect(findPlace('북한 평양').id).toBe('서울');
   });
 });
 

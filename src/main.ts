@@ -555,7 +555,7 @@ function openProfileModal(p?: Profile) {
         <div class="slots">${BRANCH_SLOTS.map((t, i) => `<button type="button" data-slot="${i}"><b>${t.name}</b><small>${t.animal}</small><small>${String(t.from).padStart(2, '0')}:30~${String(t.to).padStart(2, '0')}:30</small></button>`).join('')}</div></div>
       <label class="check"><input type="checkbox" name="noTime" ${p && b.hour === undefined ? 'checked' : ''}> 태어난 시간을 몰라요</label>
       <div><label>태어난 곳 (지역마다 해 뜨는 시각이 달라 시간을 보정해요)</label>
-        <input type="search" name="placeQuery" autocomplete="off" placeholder="찾기: 시·군 이름 (예: 울릉, 고성, 평양)">
+        <input type="search" name="placeQuery" autocomplete="off" placeholder="찾기: 시·군 이름 (예: 울릉, 고성)">
         <div class="place-hits" id="placeHits"></div>
         <div class="place-row"><select name="region" aria-label="시·도">${REGIONS.map((r) => `<option ${r.name === regionOf(place0) ? 'selected' : ''}>${r.name}</option>`).join('')}</select>
         <select name="place" aria-label="시·군">${placeOptions(regionOf(place0), place0.id)}</select></div></div>
