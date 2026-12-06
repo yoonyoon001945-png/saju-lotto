@@ -349,13 +349,14 @@ const fmtOdds = (p: number) => `${Math.round(1 / p).toLocaleString()}분의 1`;
 
 function backtestCard(): string {
   const head = `<h2>지난 회차에 샀다면?</h2>
-    <p class="desc">회차마다 그 전 기록만 보고 지금 조건으로 ${S.sets}세트를 뽑아, 실제 당첨번호와 맞춰 봐요. 아무렇게나 고른 번호, 계산으로 나오는 값과 비교해요.</p>
+    <p class="desc">지난 몇 주 동안 <b>매주 ${S.sets}세트씩</b> 샀다면 어땠을지 봐요. 매주 그 주 추첨 전 기록만 보고 지금 조건으로 ${S.sets}세트를 뽑아, 실제 당첨번호와 맞춰요. 아무렇게나 고른 ${S.sets}세트, 계산으로 나오는 값과 나란히 비교해요.</p>
     <div class="bt-ctrl">${seg('btRange', [[100, '최근 100회'], [300, '최근 300회'], [0, `전체 ${Math.max(0, S.draws.length - 1)}회`]], S.btRange)}
       <button class="btn2 primary" data-act="backtest" style="flex:none;padding:9px 18px">맞춰 보기</button></div>
     ${S.btError ? `<div class="error">${esc(S.btError)}</div>` : ''}`;
   const r = S.bt;
   if (!r) return `<section class="card">${head}</section>`;
   const exp = (k: 1 | 2 | 3 | 4 | 5) => r.mine.tickets * THEORY.rankProb[k];
+  const weekExp = r.rounds * THEORY.weekWin(r.sets);
   const fmtExp = (x: number) => (x < 0.01 ? '거의 0' : x.toFixed(x < 10 ? 1 : 0));
   const prize = { 1: '1등 (6개)', 2: '2등 (5개+보너스)', 3: '3등 (5개)', 4: '4등 (4개)', 5: '5등 (3개)' } as const;
   const rows = ([1, 2, 3, 4, 5] as const).map((k) => `<tr><td>${prize[k]}</td><td><b>${r.mine.rankCounts[k]}</b></td><td>${r.random.rankCounts[k]}</td><td>${fmtExp(exp(k))}</td></tr>`).join('');
@@ -365,10 +366,11 @@ function backtestCard(): string {
     : '조금 차이가 나지만 우연히 생기는 정도예요. 회차를 늘리면 계산값에 가까워져요.';
   return `<section class="card">${head}
     <div class="bt-sum">
-      <div><span>시험한 회차</span><b>${r.fromRound}~${r.toRound}회</b><small>${r.rounds}회 × ${S.sets}세트 = ${r.mine.tickets.toLocaleString()}장</small></div>
-      <div><span>한 장 평균 맞힌 개수</span><b>${r.mine.avgMatched.toFixed(2)}개</b><small>아무 번호 ${r.random.avgMatched.toFixed(2)} · 계산값 ${THEORY.avgMatched.toFixed(2)}</small></div>
-      <div><span>5등 이상 비율</span><b>${pct(r.mine.winRate)}</b><small>아무 번호 ${pct(r.random.winRate)} · 계산값 ${pct(THEORY.anyWin)}</small></div>
+      <div><span>시험한 기간</span><b>${r.rounds}주</b><small>제${r.fromRound}~${r.toRound}회 · 매주 ${r.sets}세트씩 (모두 ${r.mine.tickets.toLocaleString()}세트)</small></div>
+      <div><span>5등 이상이 나온 주</span><b>${r.mine.winRounds}주 / ${r.rounds}주</b><small>아무 번호 ${r.random.winRounds}주 · 계산값 약 ${weekExp.toFixed(weekExp < 10 ? 1 : 0)}주 (매주 ${r.sets}세트 중 하나라도)</small></div>
+      <div><span>세트 하나가 맞힌 개수 평균</span><b>${r.mine.avgMatched.toFixed(2)}개</b><small>아무 번호 ${r.random.avgMatched.toFixed(2)} · 계산값 ${THEORY.avgMatched.toFixed(2)}</small></div>
     </div>
+    <p class="bt-cap">등수별로 몇 번 나왔는지 (${r.rounds}주 동안 산 ${r.mine.tickets.toLocaleString()}세트 전체)</p>
     <table class="bt-table"><thead><tr><th>등수</th><th>내 방식</th><th>아무 번호</th><th>계산값</th></tr></thead><tbody>${rows}</tbody></table>
     ${b ? `<div class="bt-best">가장 잘 맞은 기록: <b>제${b.round}회</b> ${b.numbers.map((n) => ball(n, 'sm')).join('')} → ${b.matched}개${b.rank ? ` (${b.rank}등)` : ''}</div>` : ''}
     <div class="daymaster" style="margin-top:12px">${verdict}</div>
