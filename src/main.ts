@@ -11,6 +11,7 @@ import { Capacitor, SystemBars, SystemBarsStyle } from '@capacitor/core';
 import { backtest, THEORY, type BacktestResult } from './backtest';
 import { fortuneNumbers } from './fortune';
 import { GUEST, NO_SAJU } from './guest';
+import { explainSet, mixSummary, REASON_NOTE } from './reasons';
 import { SUM_MODES, sumRangeOf, sumShare, type SumMode } from './sums';
 import { BRANCH_SLOTS, parseDate, parseTime, wallTimeForBranch } from './birthText';
 
@@ -22,6 +23,7 @@ const S = {
   draws: [] as Draw[],
   profile: null as Profile | null,
   backupMsg: '',
+  showWhy: false,
   sajuRatio: 60,
   statMode: 'hot' as StatMode,
   statRange: 0, // 0 = 전체, 아니면 최근 N회
@@ -225,13 +227,21 @@ function resultCard(): string {
     return `<div class="set"><div class="no">${String.fromCharCode(65 + i)}</div>
       <div class="balls">${s.numbers.map((n, j) => ball(n, `${S.animate ? 'anim' : ''} ${S.board[n] === 'fix' ? 'fixed' : ''}`, S.animate ? i * 160 + j * 80 : undefined)).join('')}</div>
       <div class="tags">${els.map((e) => `<span class="tag">${e} 기운 ${s.elements[e]}개</span>`).join('')}<span class="tag">홀짝 ${s.odd}:${6 - s.odd}</span><span class="tag">합계 ${s.sum}</span></div>
-      <button class="star ${on ? 'on' : ''}" data-star="${i}" title="${on ? '저장됨' : '이 세트 저장'}" ${on ? 'disabled' : ''}>${on ? '★' : '☆'}</button></div>`;
+      <button class="star ${on ? 'on' : ''}" data-star="${i}" title="${on ? '저장됨' : '이 세트 저장'}" ${on ? 'disabled' : ''}>${on ? '★' : '☆'}</button>
+      ${S.showWhy ? whyBlock(s.numbers) : ''}</div>`;
   });
   const allSaved = S.savedIdx.length === S.results.length;
   return `<section class="card" id="resultCard">${head}<div class="sets">${rows.join('')}</div>
     <div class="odds">이 ${S.results.length}세트 중 하나라도 <b>5등 이상</b>일 확률 약 <b>${pct(1 - (1 - THEORY.anyWin) ** S.results.length)}</b> · 1등 확률 약 <b>${fmtOdds(S.results.length / THEORY.total)}</b></div>
-    <div class="actions"><button class="btn2 primary" data-act="save" ${allSaved ? 'disabled' : ''}>${allSaved ? '모두 저장됨' : '모두 저장'}</button><button class="btn2" data-act="copy">복사하기</button></div>
+    <div class="actions"><button class="btn2 primary" data-act="save" ${allSaved ? 'disabled' : ''}>${allSaved ? '모두 저장됨' : '모두 저장'}</button><button class="btn2" data-act="copy">복사하기</button><button class="btn2" data-act="why">${S.showWhy ? '근거 닫기' : '근거 보기'}</button></div>
+    ${S.showWhy ? `<div class="why-note">${esc(mixSummary(currentOptions().sajuRatio, S.statMode, !!S.profile))}<br>${esc(REASON_NOTE)}</div>` : ''}
   </section>`;
+}
+
+function whyBlock(numbers: number[]): string {
+  const o = currentOptions();
+  const rows = explainSet(numbers, { sajuRatio: o.sajuRatio, statMode: o.statMode, fixed: o.fixed, draws: statDraws(), elementCount: elementCount() });
+  return `<ul class="why">${rows.map((r) => `<li>${ball(r.number, 'sm')}<span>${r.lines.map(esc).join('<br>')}</span></li>`).join('')}</ul>`;
 }
 
 // ───────── 지난 회차 당첨번호 ─────────
@@ -777,6 +787,10 @@ $app.addEventListener('click', (e) => {
     return render();
   }
   switch (t.dataset.act) {
+    case 'why':
+      S.showWhy = !S.showWhy;
+      S.animate = false;
+      return render();
     case 'backup-copy': {
       void navigator.clipboard.writeText(store.exportBackup()).then(() => toast('백업 글을 복사했어요. 나에게 메시지로 보내 두세요'), () => toast('복사하지 못했어요. 파일로 저장해 보세요'));
       return;
