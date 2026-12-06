@@ -11,6 +11,7 @@ import { Capacitor, SystemBars, SystemBarsStyle } from '@capacitor/core';
 import { backtest, THEORY, type BacktestResult } from './backtest';
 import { fortuneNumbers } from './fortune';
 import { GUEST, NO_SAJU } from './guest';
+import { SUM_MODES, sumRangeOf, sumShare, type SumMode } from './sums';
 import { BRANCH_SLOTS, parseDate, parseTime, wallTimeForBranch } from './birthText';
 
 const store = createStore(localStorage);
@@ -25,7 +26,7 @@ const S = {
   statMode: 'hot' as StatMode,
   statRange: 0, // 0 = 전체, 아니면 최근 N회
   oddEven: '3:3' as OddEven,
-  sumMode: 'normal' as 'any' | 'normal',
+  sumMode: 'normal' as SumMode,
   sets: 5,
   board: {} as Record<number, Mark>,
   boardMode: 'fix' as Mark,
@@ -163,6 +164,14 @@ function seg<T extends string | number>(name: string, items: [T, string][], cur:
   return `<div class="seg">${items.map(([v, l]) => `<button class="${v === cur ? 'on' : ''}" data-seg="${name}" data-val="${v}">${l}</button>`).join('')}</div>`;
 }
 
+const pct0 = (x: number) => `${Math.round(x * 100)}%`;
+/** 고른 합계 범위 설명: 범위와, 지금까지 당첨번호 중 그 안에 든 비율 */
+function sumHint(): string {
+  const range = sumRangeOf(S.sumMode);
+  if (!range) return '합계를 따지지 않아요. 실제 당첨번호 합계는 평균 약 138이에요.';
+  return `합계가 ${range[0]}~${range[1]}인 조합만 나와요. 지금까지 ${S.draws.length.toLocaleString()}번의 당첨번호 중 <b>${pct0(sumShare(S.draws, range))}</b>가 이 범위였어요. 좁을수록 평범한 조합만 나오고, 당첨 확률이 달라지지는 않아요.`;
+}
+
 function controlCard(): string {
   return `<section class="card">
     <h2>추천 조건</h2>
@@ -175,7 +184,8 @@ function controlCard(): string {
       <div class="field"><label>통계 방식</label>${seg('statMode', [['hot', '많이 나온'], ['cold', '덜 나온'], ['balanced', '통계 안 씀']], S.statMode)}${S.statMode === 'balanced' ? `<p class="hint-line">${S.profile ? '당첨 기록은 쓰지 않고 사주와 조건만 반영해요.' : '사주도 당첨 기록도 쓰지 않고, 조건에 맞는 무작위 번호를 만들어요.'}</p>` : ''}</div>
       <div class="field"><label>통계 범위</label>${seg('statRange', [[0, '전체 회차'], [100, '최근 100회'], [30, '최근 30회']], S.statRange)}</div>
       <div class="field"><label>홀짝 비율 (홀:짝)</label>${seg('oddEven', [['any', '무관'], ['3:3', '3:3'], ['4:2', '4:2'], ['2:4', '2:4']], S.oddEven)}</div>
-      <div class="field"><label>번호 합계</label>${seg('sumMode', [['any', '무관'], ['normal', '보통 범위(100~175)']], S.sumMode)}</div>
+      <div class="field"><label>번호 합계 (6개를 더한 값)</label>${seg('sumMode', SUM_MODES.map((m) => [m.key, m.range ? `${m.label}<small>${pct0(sumShare(S.draws, m.range))}</small>` : m.label] as [SumMode, string]), S.sumMode)}
+        <p class="hint-line">${sumHint()}</p></div>
       <div class="field"><label>몇 세트 받을까요?</label>
         <div class="stepper"><button data-act="minus">−</button><b>${S.sets}</b><button data-act="plus">+</button><span style="font-size:12px;color:var(--sub)">세트</span></div></div>
     </div>
@@ -456,7 +466,7 @@ function currentOptions() {
     fixed: Object.keys(S.board).filter((k) => S.board[+k] === 'fix').map(Number),
     excluded: Object.keys(S.board).filter((k) => S.board[+k] === 'ex').map(Number),
     oddEven: S.oddEven,
-    sumRange: S.sumMode === 'normal' ? ([100, 175] as [number, number]) : undefined,
+    sumRange: sumRangeOf(S.sumMode),
     sets: S.sets,
   };
 }
@@ -758,7 +768,7 @@ $app.addEventListener('click', (e) => {
     if (t.dataset.seg === 'statMode') S.statMode = v as StatMode;
     if (t.dataset.seg === 'statRange') S.statRange = Number(v);
     if (t.dataset.seg === 'oddEven') S.oddEven = v as OddEven;
-    if (t.dataset.seg === 'sumMode') S.sumMode = v as 'any' | 'normal';
+    if (t.dataset.seg === 'sumMode') S.sumMode = v as SumMode;
     if (t.dataset.seg === 'btRange') S.btRange = Number(v);
     return render();
   }

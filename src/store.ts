@@ -1,6 +1,7 @@
 import type { BirthInput } from './saju';
 import type { Draw } from './draws';
 import type { OddEven, StatMode } from './recommend';
+import type { SumMode } from './sums';
 
 export interface KV { getItem(k: string): string | null; setItem(k: string, v: string): void }
 
@@ -10,7 +11,7 @@ export interface Settings {
   statMode: StatMode;
   statRange: number;
   oddEven: OddEven;
-  sumMode: 'any' | 'normal';
+  sumMode: SumMode;
   sets: number;
   fixed: number[];
   excluded: number[];
