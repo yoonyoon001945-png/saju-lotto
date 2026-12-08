@@ -179,3 +179,53 @@ describe('백업 내보내기·가져오기', () => {
     expect(() => s.importBackup(JSON.stringify({ app: 'saju-lotto', version: 99 }))).toThrow('새 버전');
   });
 });
+
+describe('저장값 검사와 쓰기 실패', () => {
+  const mem = () => { const m = new Map<string, string>(); return { m, kv: { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v) } }; };
+  const good = { round: 5, numbers: [1, 2, 3, 4, 5, 6], bonus: 7, date: '2003-01-04' };
+
+  it('저장된 받은 회차에서 틀린 것은 버리고 맞는 것만 읽는다', () => {
+    const { m, kv } = mem();
+    m.set('saju-lotto:extra-draws', JSON.stringify([good, { ...good, round: 6, numbers: [1, null, 3, 4, 5, 6] }, { ...good, round: 7, bonus: 99 }, 'x']));
+    expect(createStore(kv).extraDraws()).toEqual([good]);
+  });
+  it('저장값 모양이 틀리면(배열이어야 하는데 객체 등) 빈 값으로 읽는다', () => {
+    const { m, kv } = mem();
+    m.set('saju-lotto:profiles', '{"a":1}');
+    m.set('saju-lotto:history', '"x"');
+    m.set('saju-lotto:settings', '[1]');
+    m.set('saju-lotto:my-numbers', '5');
+    const s = createStore(kv);
+    expect(s.profiles()).toEqual([]);
+    expect(s.history()).toEqual([]);
+    expect(s.settings('a')).toBeNull();
+    expect(s.myNumbers('a')).toEqual([]);
+  });
+  it('글자 모양이 아닌 프로필·기록 항목은 걸러낸다', () => {
+    const { m, kv } = mem();
+    m.set('saju-lotto:profiles', JSON.stringify([{ id: 'a', name: '나', birth: { year: 1990 } }, { id: 1 }, null]));
+    m.set('saju-lotto:history', JSON.stringify([{ id: 'h', profileName: '나', round: 1, createdAt: 'x', sets: [[1, 2, 3, 4, 5, 6]] }, { id: 'bad', sets: 'x' }]));
+    const s = createStore(kv);
+    expect(s.profiles().map((p) => p.id)).toEqual(['a']);
+    expect(s.history().map((h) => h.id)).toEqual(['h']);
+  });
+  it('저장 공간이 가득 차 쓰기가 실패해도 예외를 던지지 않고 알려 준다', () => {
+    const errors: string[] = [];
+    const kv = { getItem: () => null, setItem: () => { throw new Error('QuotaExceededError'); } };
+    const s = createStore(kv, (msg) => errors.push(msg));
+    expect(() => s.addHistory({ profileName: '나', round: 1, sets: [[1, 2, 3, 4, 5, 6]] })).not.toThrow();
+    expect(() => s.setTheme('dark')).not.toThrow();
+    expect(errors.length).toBe(2);
+  });
+});
+
+describe('오늘의 타로 저장', () => {
+  const kv = () => { const m = new Map<string, string>(); return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v) }; };
+  it('사람별로 저장하고, 날이 바뀌면 비어 있다', () => {
+    const s = createStore(kv());
+    s.saveTarotPicks('me', '2026-12-07', [3, 1, 20]);
+    expect(s.tarotPicks('me', '2026-12-07')).toEqual([3, 1, 20]);
+    expect(s.tarotPicks('me', '2026-12-08')).toEqual([]);
+    expect(s.tarotPicks('mom', '2026-12-07')).toEqual([]);
+  });
+});

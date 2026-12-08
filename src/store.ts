@@ -2,12 +2,15 @@ import type { BirthInput } from './saju';
 import type { Draw } from './draws';
 import type { OddEven, StatMode } from './recommend';
 import type { SumMode } from './sums';
+import type { MixState } from './mix';
 
 export interface KV { getItem(k: string): string | null; setItem(k: string, v: string): void }
 
 export interface Profile { id: string; name: string; birth: BirthInput }
 export interface Settings {
-  sajuRatio: number;
+  /** 예전 판의 사주:통계 비중 (mix 가 없을 때만 읽는다) */
+  sajuRatio?: number;
+  mix?: MixState;
   statMode: StatMode;
   statRange: number;
   oddEven: OddEven;
@@ -21,7 +24,7 @@ export interface MyNumber { id: string; label: string; numbers: number[]; create
 /** profileId 가 없는 것은 예전 기록(이름으로만 묶음) */
 export interface HistoryEntry { id: string; profileId?: string; profileName: string; round: number; createdAt: string; sets: number[][] }
 
-const K = { profiles: 'saju-lotto:profiles', history: 'saju-lotto:history', draws: 'saju-lotto:extra-draws', current: 'saju-lotto:current', theme: 'saju-lotto:theme', settings: 'saju-lotto:settings', mine: 'saju-lotto:my-numbers' };
+const K = { profiles: 'saju-lotto:profiles', history: 'saju-lotto:history', draws: 'saju-lotto:extra-draws', current: 'saju-lotto:current', theme: 'saju-lotto:theme', settings: 'saju-lotto:settings', mine: 'saju-lotto:my-numbers', tarot: 'saju-lotto:tarot' };
 
 /** 백업 파일 형식 버전. 구조를 바꾸면 올린다 */
 const BACKUP_VERSION = 1;
@@ -151,6 +154,15 @@ export function createStore(kv: KV) {
 
       if (typeof d.current === 'string' && read<string | null>(K.current, null) === null) write(K.current, d.current);
       return { profiles: newP.length, history: newH.length, myNumbers: addedM };
+    },
+
+    /** 오늘 고른 타로 자리 (사람별, 그날 것만) */
+    tarotPicks(ownerId: string, date: string): number[] {
+      const v = read<Record<string, { date: string; picks: number[] }>>(K.tarot, {})[ownerId];
+      return v?.date === date ? v.picks : [];
+    },
+    saveTarotPicks(ownerId: string, date: string, picks: number[]) {
+      write(K.tarot, { ...read<Record<string, unknown>>(K.tarot, {}), [ownerId]: { date, picks } });
     },
 
     theme: () => read<'light' | 'dark'>(K.theme, 'light'),

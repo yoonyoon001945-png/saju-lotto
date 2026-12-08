@@ -1,21 +1,12 @@
 import type { Element, Saju } from './saju';
 import { NO_SAJU } from './guest';
-import { recommend, seededRng, type StatMode } from './recommend';
+import { recommend, type StatMode } from './recommend';
+import { hash, seededRng } from './seed';
 import type { Draw } from './draws';
 
 export interface Fortune {
   numbers: number[];
   elements: Record<Element, number>;
-}
-
-/** 문자열 → 32비트 씨앗 (FNV-1a) */
-function hash(s: string): number {
-  let h = 0x811c9dc5;
-  for (let i = 0; i < s.length; i++) {
-    h ^= s.charCodeAt(i);
-    h = Math.imul(h, 0x01000193);
-  }
-  return h >>> 0;
 }
 
 /** 사주와 섞을 통계. 번호 뽑기 탭에서 고른 비율·통계 방식과 같은 값을 넣는다 */

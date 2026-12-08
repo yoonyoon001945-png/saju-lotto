@@ -1,12 +1,17 @@
 import type { Draw } from './draws';
+import { seededRng, type Rng } from './seed';
+import { tarotWeights } from './tarot';
 import { ELEMENTS, type Element } from './saju';
 
 export type StatMode = 'hot' | 'balanced' | 'cold';
 export type OddEven = 'any' | '3:3' | '4:2' | '2:4';
 
 export interface RecommendOptions {
-  /** 0 = 통계만, 1 = 사주만 */
+  /** 사주 비중 0~1. 사주·타로를 뺀 나머지가 통계 비중 */
   sajuRatio: number;
+  /** 타로 비중 0~1 (오늘 고른 카드가 있을 때만) */
+  tarotRatio?: number;
+  tarotCards?: number[];
   statMode: StatMode;
   fixed: number[];
   excluded: number[];
@@ -23,19 +28,7 @@ export interface TicketSet {
   elements: Record<Element, number>;
 }
 
-export type Rng = () => number;
-
-/** 같은 씨앗이면 같은 결과를 내는 난수 (테스트용) */
-export function seededRng(seed: number): Rng {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
+export { seededRng, type Rng };
 
 /** 하도(河圖) 수리: 끝자리 1·6 수, 2·7 화, 3·8 목, 4·9 금, 5·0 토 */
 export function numberElement(n: number): Element {
@@ -93,7 +86,10 @@ export function recommend(opts: RecommendOptions, draws: Draw[], elementCount: R
   const sw = sajuWeights(elementCount);
   const tw = statWeights(draws, opts.statMode);
   const r = Math.min(1, Math.max(0, opts.sajuRatio));
-  const weight = (n: number) => r * sw[n - 1] + (1 - r) * tw[n - 1];
+  const cards = opts.tarotCards ?? [];
+  const t = cards.length ? Math.min(1 - r, Math.max(0, opts.tarotRatio ?? 0)) : 0;
+  const cw = tarotWeights(cards);
+  const weight = (n: number) => r * sw[n - 1] + t * cw[n - 1] + Math.max(0, 1 - r - t) * tw[n - 1];
 
   const one = (): number[] => {
     const rest = 6 - fixed.length;

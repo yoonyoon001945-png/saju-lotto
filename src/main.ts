@@ -10,6 +10,9 @@ import { DRAW_BASE, fetchJson } from './net';
 import { Capacitor, SystemBars, SystemBarsStyle } from '@capacitor/core';
 import { backtest, THEORY, type BacktestResult } from './backtest';
 import { fortuneNumbers } from './fortune';
+import { DEFAULT_MIX, mixFromLegacy, mixLabel, resolveMix, type MixKey, type MixState } from './mix';
+import { CARDS, cardNumbers, dailyDeck, koreaDate, SPREAD } from './tarot';
+import { summarizeMine } from './myResult';
 import { GUEST, NO_SAJU } from './guest';
 import { analyzeSets, mixSummary, REASON_NOTE } from './reasons';
 import { SUM_MODES, sumRangeOf, sumShare, type SumMode } from './sums';
@@ -24,7 +27,10 @@ const S = {
   profile: null as Profile | null,
   backupMsg: '',
   showWhy: false,
-  sajuRatio: 60,
+  mix: structuredClone(DEFAULT_MIX) as MixState,
+  showBackup: false,
+  /** 카드를 막 뒤집었을 때만 연출 */
+  tarotAnim: false,
   statMode: 'hot' as StatMode,
   statRange: 0, // 0 = 전체, 아니면 최근 N회
   oddEven: '3:3' as OddEven,
@@ -46,9 +52,10 @@ const S = {
   myError: '',
 };
 
-type Tab = 'today' | 'pick' | 'history' | 'analysis';
+type Tab = 'today' | 'tarot' | 'pick' | 'history' | 'analysis';
 const TABS: [Tab, string, string][] = [
   ['today', '오늘', '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>'],
+  ['tarot', '타로', '<rect x="6" y="3" width="12" height="18" rx="2"/><path d="M12 8l1.2 2.8L16 12l-2.8 1.2L12 16l-1.2-2.8L8 12l2.8-1.2z"/>'],
   ['pick', '번호 뽑기', '<circle cx="8" cy="9" r="4"/><circle cx="16" cy="9" r="4"/><circle cx="12" cy="16" r="4"/>'],
   ['history', '내 번호', '<path d="M6 3h12v18l-6-4-6 4z"/>'],
   ['analysis', '분석', '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>'],
@@ -66,15 +73,16 @@ const fmtDay = (d: string) => { const t = new Date(d + 'T00:00:00Z'); return `${
 /** 추첨일까지 남은 날 (한국 날짜 기준) */
 const daysLeft = (d: string) => Math.round((Date.parse(d + 'T00:00:00Z') - Date.parse(new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 10) + 'T00:00:00Z')) / 86400_000);
 
-const DEFAULTS: Settings = { sajuRatio: 60, statMode: 'hot', statRange: 0, oddEven: '3:3', sumMode: 'normal', sets: 5, fixed: [], excluded: [] };
+const DEFAULTS: Settings = { mix: DEFAULT_MIX, statMode: 'hot', statRange: 0, oddEven: '3:3', sumMode: 'normal', sets: 5, fixed: [], excluded: [] };
 
 /** 지금 화면의 조건 → 저장 형태 */
 function currentSettings(): Settings {
   const pick = (m: Mark) => Object.keys(S.board).map(Number).filter((n) => S.board[n] === m).sort((a, b) => a - b);
-  return { sajuRatio: S.sajuRatio, statMode: S.statMode, statRange: S.statRange, oddEven: S.oddEven, sumMode: S.sumMode, sets: S.sets, fixed: pick('fix'), excluded: pick('ex') };
+  return { mix: S.mix, statMode: S.statMode, statRange: S.statRange, oddEven: S.oddEven, sumMode: S.sumMode, sets: S.sets, fixed: pick('fix'), excluded: pick('ex') };
 }
 function applySettings(v: Settings) {
-  Object.assign(S, { sajuRatio: v.sajuRatio, statMode: v.statMode, statRange: v.statRange, oddEven: v.oddEven, sumMode: v.sumMode, sets: v.sets });
+  S.mix = structuredClone(v.mix ?? mixFromLegacy(v.sajuRatio ?? 60, v.statMode));
+  Object.assign(S, { statMode: v.statMode === 'balanced' ? 'hot' : v.statMode, statRange: v.statRange, oddEven: v.oddEven, sumMode: v.sumMode, sets: v.sets });
   S.board = {};
   for (const n of v.fixed) S.board[n] = 'fix';
   for (const n of v.excluded) S.board[n] = 'ex';
@@ -161,6 +169,39 @@ function weakStrong(s: Saju) {
   return { weak: ELEMENTS.filter((e) => c[e] === min), strong: ELEMENTS.filter((e) => c[e] === max) };
 }
 
+// ───────── 섞기 ─────────
+const today = () => koreaDate(new Date());
+/** 오늘 고른 타로 카드 3장 (다 고르기 전이면 빈 목록) */
+function todayCards(): number[] {
+  const picks = store.tarotPicks(owner().id, today());
+  if (picks.length < SPREAD.length) return [];
+  const deck = dailyDeck(owner().id, today());
+  return picks.map((i) => deck[i]);
+}
+const shares = () => resolveMix(S.mix, { saju: !!S.profile, tarot: todayCards().length > 0 });
+/** 통계 몫이 없으면 '당첨 기록 안 씀' */
+const statModeOf = (stat: number): StatMode => (stat > 0 ? S.statMode : 'balanced');
+
+const MIX_NAME: Record<MixKey, string> = { saju: '사주', tarot: '타로', stat: '통계' };
+function mixField(): string {
+  const sh = shares();
+  const rows = (['saju', 'tarot', 'stat'] as MixKey[]).map((k) => {
+    const blocked = (k === 'saju' && !S.profile) || (k === 'tarot' && !todayCards().length);
+    const on = S.mix.use[k] && !blocked;
+    return `<div class="mix-row ${on ? '' : 'off'}">
+      <label class="switch"><input type="checkbox" data-mix="${k}" ${S.mix.use[k] ? 'checked' : ''} ${blocked ? 'disabled' : ''}><i></i>${MIX_NAME[k]}</label>
+      <input type="range" min="0" max="100" step="10" value="${S.mix.w[k]}" data-mixw="${k}" ${on ? '' : 'disabled'} aria-label="${MIX_NAME[k]} 비중">
+      <b data-share="${k}">${Math.round(sh[k] * 100)}%</b></div>`;
+  }).join('');
+  const hints = [
+    S.profile ? '' : '<button type="button" class="chip" data-act="new-profile">사주를 쓰려면 생년월일 넣기</button>',
+    todayCards().length ? '' : '<button type="button" class="chip" data-tab="tarot">타로를 쓰려면 오늘의 카드 뽑기</button>',
+  ].join('');
+  return `<div class="field mix-field"><label>무엇을 섞을까요? (켠 것끼리 나눠요)</label>${rows}
+    ${hints ? `<div class="mix-hints">${hints}</div>` : ''}
+    <p class="hint-line" id="mixNow">지금: ${mixLabel(sh, S.statMode)}</p></div>`;
+}
+
 // ───────── 조건 카드 ─────────
 function seg<T extends string | number>(name: string, items: [T, string][], cur: T) {
   return `<div class="seg">${items.map(([v, l]) => `<button class="${v === cur ? 'on' : ''}" data-seg="${name}" data-val="${v}">${l}</button>`).join('')}</div>`;
@@ -178,12 +219,8 @@ function controlCard(): string {
   return `<section class="card">
     <h2>추천 조건</h2>
     <div class="ctrl">
-      <div class="field"><label>사주와 통계 반영 비중</label>${S.profile
-        ? `<div class="slider-row"><span>사주 <b id="sajuP">${S.sajuRatio}</b>%</span><span>통계 <b id="statP">${100 - S.sajuRatio}</b>%</span></div>
-        <input type="range" min="0" max="100" step="10" value="${S.sajuRatio}" id="ratio">`
-        : `<p class="hint-line" style="margin:0">사주 없이 쓰는 중이라 통계만 반영해요. 생년월일을 넣으면 사주와 섞을 수 있어요.</p>
-        <button type="button" class="chip" data-act="new-profile" style="margin-top:8px">생년월일 넣기</button>`}</div>
-      <div class="field"><label>통계 방식</label>${seg('statMode', [['hot', '많이 나온'], ['cold', '덜 나온'], ['balanced', '통계 안 씀']], S.statMode)}${S.statMode === 'balanced' ? `<p class="hint-line">${S.profile ? '당첨 기록은 쓰지 않고 사주와 조건만 반영해요.' : '사주도 당첨 기록도 쓰지 않고, 조건에 맞는 무작위 번호를 만들어요.'}</p>` : ''}</div>
+      ${mixField()}
+      <div class="field"><label>통계 방식</label>${seg('statMode', [['hot', '많이 나온'], ['cold', '덜 나온']], S.statMode)}</div>
       <div class="field"><label>통계 범위</label>${seg('statRange', [[0, '전체 회차'], [100, '최근 100회'], [30, '최근 30회']], S.statRange)}</div>
       <div class="field"><label>홀짝 비율 (홀:짝)</label>${seg('oddEven', [['any', '무관'], ['3:3', '3:3'], ['4:2', '4:2'], ['2:4', '2:4']], S.oddEven)}</div>
       <div class="field"><label>번호 합계 (6개를 더한 값)</label>${seg('sumMode', SUM_MODES.map((m) => [m.key, m.range ? `${m.label}<small>${pct0(sumShare(S.draws, m.range))}</small>` : m.label] as [SumMode, string]), S.sumMode)}
@@ -240,36 +277,36 @@ function resultCard(): string {
 /** 추천 세트 전체를 요약한 분석 상자 (번호별이 아니라 전체) */
 function whyBox(): string {
   const o = currentOptions();
-  const lines = analyzeSets(S.results.map((r) => r.numbers), { sajuRatio: o.sajuRatio, statMode: o.statMode, fixed: o.fixed, draws: statDraws(), elementCount: elementCount() });
-  return `<div class="why"><b>${esc(mixSummary(o.sajuRatio, S.statMode, !!S.profile))}</b><ul>${lines.map((l) => `<li>${esc(l)}</li>`).join('')}</ul><p>${esc(REASON_NOTE)}</p></div>`;
+  const lines = analyzeSets(S.results.map((r) => r.numbers), { sajuRatio: o.sajuRatio, tarotRatio: o.tarotRatio, tarotCards: o.tarotCards, statMode: o.statMode, fixed: o.fixed, draws: statDraws(), elementCount: elementCount() });
+  return `<div class="why"><b>${esc(mixSummary(shares(), S.statMode))}</b><ul>${lines.map((l) => `<li>${esc(l)}</li>`).join('')}</ul><p>${esc(REASON_NOTE)}</p></div>`;
 }
 
-// ───────── 지난 회차 당첨번호 ─────────
-function lastDrawCard(): string {
+// ───────── 당첨번호 배너 (모든 탭 위) ─────────
+function winBanner(): string {
   const l = latest();
   if (!l) return '';
-  return `<section class="card">
-    <div class="card-head"><h2>제${l.round}회 당첨번호</h2><button class="icon-btn sm" data-act="refresh" title="새 회차 확인" aria-label="새 회차 확인">${icon(ICON.refresh)}</button></div>
+  const m = summarizeMine(l, store.history(owner()), store.myNumbers(owner().id));
+  const mine = !m ? '저장·등록한 번호가 없어요'
+    : m.bestRank ? `내 번호 ${m.tickets}세트 중 <b>${m.wins}세트 당첨 · 최고 ${m.bestRank}등</b>`
+    : `내 번호 ${m.tickets}세트 모두 낙첨 (최고 ${m.bestMatched}개 맞음)`;
+  return `<section class="banner ${m?.bestRank ? 'win' : ''}">
+    <div class="banner-head"><span><b>제${l.round}회</b> ${fmtDay(l.date)}</span><button class="icon-btn sm" data-act="refresh" title="새 회차 확인" aria-label="새 회차 확인">${icon(ICON.refresh)}</button></div>
     <div class="win-row">${l.numbers.map((n) => ball(n)).join('')}<span class="plus">+</span>${ball(l.bonus)}</div>
-    <div class="meta-line">${fmtDay(l.date)} 추첨</div>
+    <button class="banner-mine" data-tab="history">${mine} ›</button>
   </section>`;
 }
 
 // ───────── 이번 주 운명 번호 ─────────
-const STAT_NAME: Record<StatMode, string> = { hot: '많이 나온 번호', cold: '덜 나온 번호', balanced: '통계 안 씀' };
 
-/** 번호 뽑기에서 고른 사주:통계 비율·통계 방식을 운명 번호에도 똑같이 쓴다 */
+/** 주간 번호는 한 주 동안 같아야 해서, 날마다 바뀌는 타로는 빼고 섞는다 */
+const weekShares = () => resolveMix(S.mix, { saju: !!S.profile, tarot: false });
 function fortuneOf(round: number) {
-  return fortuneNumbers(S.profile ? computeSaju(S.profile.birth) : null, round, { draws: statDraws(), sajuRatio: S.profile ? S.sajuRatio / 100 : 0, statMode: S.statMode });
+  const sh = weekShares();
+  return fortuneNumbers(S.profile ? computeSaju(S.profile.birth) : null, round, { draws: statDraws(), sajuRatio: sh.saju, statMode: statModeOf(sh.stat) });
 }
 
-/** 지금 섞는 방식 한 줄 설명 */
-function mixText(): string {
-  if (!S.profile) return S.statMode === 'balanced' ? '사주 없이 · 통계 안 씀(무작위)' : `사주 없이 · 통계 100%(${STAT_NAME[S.statMode]})`;
-  if (S.sajuRatio === 100) return '사주 100%';
-  if (S.statMode === 'balanced') return `사주 ${S.sajuRatio}% · 통계 안 씀`;
-  return `사주 ${S.sajuRatio}% + 통계 ${100 - S.sajuRatio}%(${STAT_NAME[S.statMode]})`;
-}
+/** 주간 번호를 섞는 방식 한 줄 설명 */
+const mixText = () => mixLabel(weekShares(), S.statMode);
 
 function fortuneCard(): string {
   if (!latest()) return '';
@@ -291,6 +328,36 @@ function fortuneCard(): string {
     <p class="desc" style="margin:14px 0 0">${S.profile ? `${esc(S.profile.name)}님의 운명 번호예요` : '사주 없이 뽑은 이번 주 번호예요'} (${mixText()}). ${S.profile ? '섞는 비율이나 통계 방식' : '통계 방식'}을 바꾸면 번호도 바뀌고, 다음 회차에도 바뀌어요.</p>
     <div class="actions"><button class="btn2 primary" data-act="fortune-save" ${saved ? 'disabled' : ''}>${saved ? '저장됨' : '저장'}</button><button class="btn2" data-act="fortune-copy">복사하기</button></div>
   </section>`;
+}
+
+// ───────── 타로 탭 ─────────
+function tarotCardFace(c: number, label: string, delay?: number): string {
+  const card = CARDS[c];
+  return `<div class="tarot-face ${delay !== undefined ? 'flip' : ''}" style="--hue:${card.hue}${delay !== undefined ? `;animation-delay:${delay}ms` : ''}">
+    <small>${label}</small><span>${card.symbol}︎</span><b>${card.name}</b><em>${c}</em></div>`;
+}
+
+function tarotTab(): string {
+  const picks = store.tarotPicks(owner().id, today());
+  const head = `<div class="eyebrow">${fmtDay(today())} · ${esc(S.profile?.name ?? '사주 없이')}</div><h2 class="big">오늘의 타로</h2>`;
+  const foot = '<p class="hint-line">재미로 보는 운세예요. 당첨 확률과는 관계가 없어요.</p>';
+  if (picks.length < SPREAD.length) {
+    return `<section class="card tarot">${head}
+      <p class="desc">마음을 가라앉히고 카드 ${SPREAD.length}장을 골라 주세요. <b>${SPREAD[picks.length]}</b> 카드를 고를 차례예요 (${picks.length}/${SPREAD.length}). 고른 결과는 오늘 하루 그대로예요.</p>
+      <div class="deck">${CARDS.map((_, i) => `<button class="tarot-back ${picks.includes(i) ? 'picked' : ''}" data-pick="${i}" ${picks.includes(i) ? 'disabled' : ''} aria-label="${i + 1}번째 카드">${picks.includes(i) ? SPREAD[picks.indexOf(i)] : '命'}</button>`).join('')}</div>${foot}</section>`;
+  }
+  const cards = todayCards();
+  const anim = S.tarotAnim;
+  S.tarotAnim = false;
+  const texts = cards.map((c, i) => {
+    const card = CARDS[c];
+    const text = [card.general, card.money, card.advice][i];
+    return `<li><b>${SPREAD[i]} · ${card.name}</b><p>${text}</p><small>연결 번호 ${cardNumbers(c).join(', ')}</small></li>`;
+  }).join('');
+  return `<section class="card tarot">${head}
+    <div class="spread">${cards.map((c, i) => tarotCardFace(c, SPREAD[i], anim ? i * 220 : undefined)).join('')}</div>
+    <ul class="tarot-text">${texts}</ul>
+    <button class="go" data-act="tarot-pick">이 카드를 섞어 번호 뽑기</button>${foot}</section>`;
 }
 
 // ───────── 기록 카드 ─────────
@@ -340,7 +407,8 @@ function myNumbersCard(): string {
 
 // ───────── 백업 카드 ─────────
 function backupCard(): string {
-  return `<section class="card"><h2>백업·옮기기</h2>
+  if (!S.showBackup) return '<div class="backup-fold"><button class="link" data-act="backup-toggle">백업·옮기기 ›</button></div>';
+  return `<section class="card"><div class="card-head"><h2>백업·옮기기</h2><button class="link" data-act="backup-toggle">접기</button></div>
     <p class="desc">앱을 지우거나 폰을 바꿀 때를 대비해, 프로필·저장 기록·내 번호·조건을 글 하나로 옮길 수 있어요. 백업 글을 복사해 나에게 메시지로 보내 두세요.</p>
     <div class="actions"><button class="btn2 primary" data-act="backup-copy">백업 글 복사</button><button class="btn2" data-act="backup-save">파일로 저장</button></div>
     <label class="blabel" for="backupText">가져오기: 백업 글을 붙여 넣거나 파일을 골라 주세요</label>
@@ -372,6 +440,7 @@ function backtestCard(): string {
     <p class="desc">지난 몇 주 동안 <b>매주 ${S.sets}세트씩</b> 샀다면 어땠을지 봐요. 매주 그 주 추첨 전 기록만 보고 지금 조건으로 ${S.sets}세트를 뽑아, 실제 당첨번호와 맞춰요. 아무렇게나 고른 ${S.sets}세트, 계산으로 나오는 값과 나란히 비교해요.</p>
     <div class="bt-ctrl">${seg('btRange', [[100, '최근 100회'], [300, '최근 300회'], [0, `전체 ${Math.max(0, S.draws.length - 1)}회`]], S.btRange)}
       <button class="btn2 primary" data-act="backtest" style="flex:none;padding:9px 18px">맞춰 보기</button></div>
+    ${shares().tarot ? '<p class="hint-line">타로는 오늘 뽑은 카드를 모든 회차에 똑같이 적용해요.</p>' : ''}
     ${S.btError ? `<div class="error">${esc(S.btError)}</div>` : ''}`;
   const r = S.bt;
   if (!r) return `<section class="card">${head}</section>`;
@@ -428,6 +497,7 @@ function render() {
         <button class="icon-btn" data-act="theme" title="화면 밝기" aria-label="화면 밝기">${icon(document.documentElement.dataset.theme === 'dark' ? ICON.sun : ICON.moon)}</button>
       </div>
     </header>
+    ${winBanner()}
     <nav class="tabs">${TABS.map(([k, label, icon]) => `<button class="${S.tab === k ? 'on' : ''}" data-tab="${k}"><svg viewBox="0 0 24 24">${icon}</svg><span>${label}</span></button>`).join('')}</nav>
     ${tabBody()}
     <p class="notice">로또는 무작위 추첨이라 어떤 번호든 1등 확률은 약 814만분의 1로 같아요. 재미로 즐겨 주세요.</p>
@@ -439,11 +509,12 @@ function render() {
 function tabBody(): string {
   const grid = (a: string, b: string, cls = '') => `<div class="grid ${cls}"><div class="stack">${a}</div><div class="stack">${b}</div></div>`;
   switch (S.tab) {
-    case 'today': return grid(fortuneCard() + lastDrawCard(), sajuCard(S.profile), 'even');
+    case 'today': return grid(fortuneCard(), sajuCard(S.profile), 'even');
+    case 'tarot': return tarotTab();
     case 'pick': return `${grid(controlCard() + boardCard(), resultCard(), 'even')}
       <div class="go-bar"><button class="go" data-act="go">${S.results.length ? '다시 뽑기' : '번호 뽑기'}</button>
       ${S.error ? `<div class="error">${esc(S.error)}</div>` : ''}</div>`;
-    case 'history': return grid(myNumbersCard() + backupCard(), historyCard(), 'even');
+    case 'history': return `${grid(myNumbersCard(), historyCard(), 'even')}${backupCard()}`;
     case 'analysis': return grid(backtestCard(), statCard(), 'even');
   }
 }
@@ -470,9 +541,12 @@ window.addEventListener('popstate', () => {
 
 // ───────── 동작 ─────────
 function currentOptions() {
+  const sh = shares();
   return {
-    sajuRatio: S.profile ? S.sajuRatio / 100 : 0,
-    statMode: S.statMode,
+    sajuRatio: sh.saju,
+    tarotRatio: sh.tarot,
+    tarotCards: sh.tarot ? todayCards() : [],
+    statMode: statModeOf(sh.stat),
     fixed: Object.keys(S.board).filter((k) => S.board[+k] === 'fix').map(Number),
     excluded: Object.keys(S.board).filter((k) => S.board[+k] === 'ex').map(Number),
     oddEven: S.oddEven,
@@ -756,6 +830,13 @@ $app.addEventListener('click', (e) => {
   const t = (e.target as HTMLElement).closest('button') as HTMLButtonElement | null;
   if (!t) return;
   if (t.dataset.tab) return goTab(t.dataset.tab as Tab);
+  if (t.dataset.pick) {
+    const picks = store.tarotPicks(owner().id, today());
+    if (picks.length >= SPREAD.length) return;
+    store.saveTarotPicks(owner().id, today(), [...picks, Number(t.dataset.pick)]);
+    S.tarotAnim = picks.length + 1 === SPREAD.length;
+    return render();
+  }
   if (t.dataset.num) {
     const r = toggleBoard(S.board, Number(t.dataset.num), S.boardMode);
     if (r.error) return toast(r.error);
@@ -791,6 +872,8 @@ $app.addEventListener('click', (e) => {
       S.showWhy = !S.showWhy;
       S.animate = false;
       return render();
+    case 'backup-toggle': S.showBackup = !S.showBackup; S.backupMsg = ''; return render();
+    case 'tarot-pick': S.mix.use.tarot = true; clearResults(); return goTab('pick');
     case 'backup-copy': {
       void navigator.clipboard.writeText(store.exportBackup()).then(() => toast('백업 글을 복사했어요. 나에게 메시지로 보내 두세요'), () => toast('복사하지 못했어요. 파일로 저장해 보세요'));
       return;
@@ -864,10 +947,12 @@ $app.addEventListener('submit', (e) => {
 
 $app.addEventListener('input', (e) => {
   const t = e.target as HTMLInputElement;
-  if (t.id === 'ratio') {
-    S.sajuRatio = Number(t.value);
-    document.getElementById('sajuP')!.textContent = String(S.sajuRatio);
-    document.getElementById('statP')!.textContent = String(100 - S.sajuRatio);
+  if (t.dataset.mixw) {
+    S.mix.w[t.dataset.mixw as MixKey] = Number(t.value);
+    // 슬라이더를 끄는 중에는 다시 그리지 않고 숫자만 바꾼다
+    const sh = shares();
+    for (const k of ['saju', 'tarot', 'stat'] as MixKey[]) document.querySelector(`[data-share=${k}]`)!.textContent = `${Math.round(sh[k] * 100)}%`;
+    document.getElementById('mixNow')!.textContent = `지금: ${mixLabel(sh, S.statMode)}`;
     store.saveSettings(owner().id, currentSettings());
   }
 });
@@ -878,6 +963,10 @@ $app.addEventListener('change', (e) => {
     const f = (t as unknown as HTMLInputElement).files?.[0];
     if (f) void f.text().then(importBackup);
     return;
+  }
+  if (t.dataset.mix) {
+    S.mix.use[t.dataset.mix as MixKey] = (t as unknown as HTMLInputElement).checked;
+    return render();
   }
   if (t.id !== 'profileSel') return;
   if (t.value === '__new') { t.value = S.profile?.id ?? '__guest'; return openProfileModal(); }

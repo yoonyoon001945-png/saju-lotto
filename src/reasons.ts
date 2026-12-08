@@ -1,9 +1,13 @@
 import type { Draw } from './draws';
 import { numberElement, type StatMode } from './recommend';
+import { mixLabel, type Shares } from './mix';
+import { CARDS, cardOfNumber } from './tarot';
 import { ELEMENTS, type Element } from './saju';
 
 export interface ReasonContext {
   sajuRatio: number;
+  tarotRatio?: number;
+  tarotCards?: number[];
   statMode: StatMode;
   fixed: number[];
   draws: Draw[];
@@ -33,9 +37,18 @@ export function analyzeSets(sets: number[][], ctx: ReasonContext): string[] {
     lines.push(`사주에 부족한 ${weak.join('·')} 기운 번호가 ${free.length}개 중 ${hit}개예요 (무작위라면 약 ${weak.length * 20}%)`);
   }
 
+  // 타로: 오늘 고른 카드에 해당하는 번호가 얼마나 들었는지
+  const tarot = ctx.tarotRatio ?? 0;
+  const cards = ctx.tarotCards ?? [];
+  if (free.length && tarot > 0 && cards.length) {
+    const hit = free.filter((n) => cards.includes(cardOfNumber(n))).length;
+    const base = Array.from({ length: 45 }, (_, i) => i + 1).filter((n) => cards.includes(cardOfNumber(n))).length;
+    lines.push(`타로 카드(${cards.map((c) => CARDS[c].name).join('·')}) 번호가 ${free.length}개 중 ${hit}개예요 (무작위라면 약 ${Math.round((base / 45) * 100)}%)`);
+  }
+
   // 통계: 뽑힌 번호가 전체 평균과 얼마나 다른지
   const total = ctx.draws.length;
-  if (free.length && total > 0 && ctx.sajuRatio < 1 && ctx.statMode !== 'balanced') {
+  if (free.length && total > 0 && 1 - ctx.sajuRatio - tarot > 0.001 && ctx.statMode !== 'balanced') {
     if (ctx.statMode === 'hot') {
       const freq = new Map<number, number>();
       for (const d of ctx.draws) for (const n of d.numbers) freq.set(n, (freq.get(n) ?? 0) + 1);
@@ -67,15 +80,9 @@ export function analyzeSets(sets: number[][], ctx: ReasonContext): string[] {
 }
 
 /** 어떤 비율로 섞었는지 한 줄 */
-export function mixSummary(sajuRatio: number, statMode: StatMode, hasSaju: boolean): string {
-  const statName = statMode === 'hot' ? '많이 나온 번호' : '덜 나온 번호';
-  if (!hasSaju || sajuRatio <= 0) {
-    return statMode === 'balanced' ? '사주도 통계도 안 쓰고 조건 안에서 무작위로 뽑았어요' : `통계 100%(${statName} 쪽)로 뽑았어요`;
-  }
-  const s = Math.round(sajuRatio * 100);
-  if (statMode === 'balanced') return `사주 ${s}%만 반영하고 통계는 안 썼어요`;
-  if (s === 100) return '사주 100%로 뽑았어요';
-  return `사주 ${s}% + 통계 ${100 - s}%(${statName} 쪽)를 섞어 뽑았어요`;
+export function mixSummary(shares: Shares, statMode: StatMode): string {
+  const label = mixLabel(shares, statMode);
+  return label === '무작위' ? '사주·타로·통계 없이 조건 안에서 무작위로 뽑았어요' : `${label}를 반영해 뽑았어요`;
 }
 
 export const REASON_NOTE = '이 분석은 번호가 뽑힐 "가중치"를 설명할 뿐이에요. 로또는 매번 독립적인 무작위라 당첨 확률은 달라지지 않아요.';

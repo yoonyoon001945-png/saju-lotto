@@ -71,12 +71,21 @@ describe('전체 분석 요약', () => {
   });
 });
 
+describe('타로 줄', () => {
+  it('타로를 반영하면 카드 번호가 몇 개인지 알려 준다', () => {
+    const t = text([[7, 29, 3]], { ...base, tarotRatio: 0.4, tarotCards: [7] } as typeof base);
+    expect(t).toContain('전차');
+    expect(t).toContain('3개 중 2개');
+  });
+});
+
 describe('섞기 요약', () => {
   it('사주+통계 섞음', () => {
-    expect(mixSummary(0.6, 'hot', true)).toContain('사주 60%');
-    expect(mixSummary(0.6, 'hot', true)).toContain('통계 40%');
+    const t = mixSummary({ saju: 0.6, tarot: 0, stat: 0.4 }, 'hot');
+    expect(t).toContain('사주 60%');
+    expect(t).toContain('통계 40%');
   });
-  it('사주 없이 + 통계 안 씀', () => {
-    expect(mixSummary(0, 'balanced', false)).toContain('무작위');
+  it('아무것도 안 켜면 무작위', () => {
+    expect(mixSummary({ saju: 0, tarot: 0, stat: 0 }, 'hot')).toContain('무작위');
   });
 });

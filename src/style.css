@@ -325,3 +325,53 @@ header { margin-bottom: 18px; }
 .file-btn { cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
 .bt-cap { margin: 14px 0 6px; font-size: 13px; color: var(--sub); }
 .seg button small { display: block; font-size: 11px; font-weight: 500; opacity: .7; margin-top: 1px; }
+
+/* ───────── 당첨번호 배너 ───────── */
+.banner { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 16px; margin-bottom: 14px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; }
+.banner.win { border-color: #f5a623; }
+.banner-head { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--sub); }
+.banner-head b { color: var(--text); }
+.banner .win-row .ball { width: 32px; height: 32px; font-size: 13px; }
+.banner-mine { margin-left: auto; border: none; background: none; font-size: 13px; color: var(--sub); padding: 4px 0; }
+.banner-mine b { color: var(--accent); }
+@media (max-width: 640px) {
+  .banner-head { width: 100%; justify-content: space-between; }
+  .banner-mine { margin-left: 0; }
+  .tabs button { font-size: 10.5px; padding-left: 0; padding-right: 0; }
+}
+
+/* ───────── 섞기 스위치 ───────── */
+.mix-field { grid-column: 1 / -1; }
+.mix-row { display: grid; grid-template-columns: 92px 1fr 44px; align-items: center; gap: 10px; padding: 4px 0; }
+.mix-row.off input[type=range], .mix-row.off > b { opacity: .35; }
+.mix-row > b { text-align: right; font-size: 13px; color: var(--accent); }
+.switch { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 700; cursor: pointer; }
+.switch input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.switch i { width: 34px; height: 20px; border-radius: 99px; background: var(--line); position: relative; transition: background .15s; }
+.switch i::after { content: ''; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: transform .15s; }
+.switch input:checked + i { background: var(--accent); }
+.switch input:checked + i::after { transform: translateX(14px); }
+.switch input:disabled + i { opacity: .4; }
+.switch input:focus-visible + i { outline: 2px solid var(--accent); outline-offset: 2px; }
+.mix-hints { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+
+/* ───────── 타로 ───────── */
+.card.tarot { max-width: 620px; margin: 0 auto; }
+.deck { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; margin-bottom: 8px; }
+.tarot-back { aspect-ratio: 5 / 8; border-radius: 10px; border: 2px solid #d9b45a; background: repeating-linear-gradient(45deg, #14213d 0 6px, #1b2b4d 6px 12px); color: #f6c343; font-family: 'Noto Serif KR', 'Batang', serif; font-size: 18px; font-weight: 800; transition: transform .15s; }
+.tarot-back:hover:not(:disabled) { transform: translateY(-4px); }
+.tarot-back.picked { background: var(--accent-soft); color: var(--accent); border-color: var(--accent); font-family: inherit; font-size: 11px; }
+.spread { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.tarot-face { aspect-ratio: 5 / 8; border-radius: 12px; border: 2px solid #d9b45a; display: flex; flex-direction: column; align-items: center; justify-content: space-between; padding: 10px 4px; text-align: center; color: #fff; background: linear-gradient(165deg, hsl(var(--hue) 55% 42%), hsl(var(--hue) 60% 18%)); }
+.tarot-face small { font-size: 11px; opacity: .85; }
+.tarot-face span { font-family: 'Segoe UI Symbol', 'Noto Sans Symbols', serif; font-size: 44px; line-height: 1; color: #ffe7a8; }
+.tarot-face b { font-size: 13px; }
+.tarot-face em { font-style: normal; font-size: 11px; opacity: .7; }
+.tarot-face.flip { animation: flip .6s ease both; }
+@keyframes flip { from { transform: rotateY(90deg); opacity: 0; } to { transform: none; opacity: 1; } }
+.tarot-text { list-style: none; margin: 16px 0 0; display: flex; flex-direction: column; gap: 10px; }
+.tarot-text li { background: var(--bg2); border-radius: 12px; padding: 10px 14px; font-size: 13px; line-height: 1.6; }
+.tarot-text small { color: var(--sub); }
+
+.backup-fold { text-align: center; margin-top: 18px; }
+.stack + .card, .grid + .card { margin-top: 20px; }

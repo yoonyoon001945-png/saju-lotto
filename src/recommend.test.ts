@@ -26,6 +26,14 @@ describe('recommend', () => {
     }
   });
 
+  it('합계 조건 때문에 시도가 많이 걸려도 세트가 서로 겹치지 않는다 (겹침 허용 카운터는 따로)', () => {
+    // 고정 1·2·3·4 + 나머지 둘의 합 11~13 → 가능한 조합은 (5,6)(5,7)(5,8)(6,7) 4개뿐이라 시도 대부분이 버려진다
+    for (const seed of [11, 12, 13, 14, 15]) {
+      const r = recommend({ ...base, fixed: [1, 2, 3, 4], sumRange: [21, 23], sets: 4 }, someDraws, even, seededRng(seed));
+      expect(new Set(r.map((s) => s.numbers.join(','))).size).toBe(4);
+    }
+  });
+
   it('고정수는 항상 들어가고 제외수는 절대 안 들어간다', () => {
     const r = recommend({ ...base, fixed: [7, 33], excluded: [1, 2, 3, 4, 5, 6, 8, 9, 10], sets: 50 }, someDraws, even, seededRng(2));
     for (const s of r) {
