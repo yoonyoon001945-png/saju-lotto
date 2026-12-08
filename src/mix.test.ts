@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_MIX, mixFromLegacy, mixLabel, resolveMix, type MixState } from './mix';
+import { DEFAULT_MIX, mixFromLegacy, mixLabel, mixRows, resolveMix, type MixState } from './mix';
 
 const all = { saju: true, tarot: true };
 const state = (use: Partial<MixState['use']>, w: Partial<MixState['w']> = {}): MixState => ({
@@ -38,6 +38,30 @@ describe('사주·타로·통계 섞기', () => {
 
   it('처음 값은 사주 60 + 통계 40, 타로는 꺼짐', () => {
     expect(resolveMix(DEFAULT_MIX, all)).toEqual({ saju: 0.6, tarot: 0, stat: 0.4 });
+  });
+});
+
+describe('고를 수 있는 섞기 줄', () => {
+  const on = state({ saju: true, tarot: true, stat: true });
+
+  it('사주 정보가 있으면 세 가지 모두 고를 수 있다', () => {
+    expect(mixRows(on, all)).toEqual([
+      { key: 'saju', checked: true, waiting: false },
+      { key: 'tarot', checked: true, waiting: false },
+      { key: 'stat', checked: true, waiting: false },
+    ]);
+  });
+
+  it('사주 정보가 없으면 사주 줄은 건너뛴다', () => {
+    expect(mixRows(on, { saju: false, tarot: true }).map((r) => r.key)).toEqual(['tarot', 'stat']);
+  });
+
+  it('카드를 안 뽑아도 타로는 켜 둘 수 있고, 카드를 기다리는 상태가 된다', () => {
+    expect(mixRows(on, { saju: true, tarot: false })[1]).toEqual({ key: 'tarot', checked: true, waiting: true });
+  });
+
+  it('꺼 둔 타로는 기다리지 않는다', () => {
+    expect(mixRows(state({ stat: true }), { saju: true, tarot: false })[1]).toEqual({ key: 'tarot', checked: false, waiting: false });
   });
 });
 

@@ -10,8 +10,9 @@ import { DRAW_BASE, fetchJson } from './net';
 import { Capacitor, SystemBars, SystemBarsStyle } from '@capacitor/core';
 import { backtest, THEORY, type BacktestResult } from './backtest';
 import { fortuneNumbers } from './fortune';
-import { DEFAULT_MIX, mixFromLegacy, mixLabel, resolveMix, type MixKey, type MixState } from './mix';
+import { DEFAULT_MIX, mixFromLegacy, mixLabel, mixRows, resolveMix, type MixKey, type MixState } from './mix';
 import { CARDS, cardNumbers, dailyDeck, koreaDate, SPREAD } from './tarot';
+import { backArt, faceArt } from './tarotArt';
 import { summarizeMine } from './myResult';
 import { GUEST, NO_SAJU } from './guest';
 import { analyzeSets, mixSummary, REASON_NOTE } from './reasons';
@@ -30,7 +31,12 @@ const S = {
   mix: structuredClone(DEFAULT_MIX) as MixState,
   showBackup: false,
   /** 카드를 막 뒤집었을 때만 연출 */
-  tarotAnim: false,
+  /** 방금 고른 카드가 몇 번째 자리인지 (뒤집기 애니메이션은 한 번만) */
+  justPicked: null as number | null,
+  /** 타로 탭에 막 들어와 카드를 펼치는 중 */
+  tarotDeal: false,
+  /** '다시 뽑기'를 한 번 눌러 확인을 기다리는 중 */
+  redrawArmed: false,
   statMode: 'hot' as StatMode,
   statRange: 0, // 0 = 전체, 아니면 최근 N회
   oddEven: '3:3' as OddEven,
@@ -172,30 +178,33 @@ function weakStrong(s: Saju) {
 // ───────── 섞기 ─────────
 const today = () => koreaDate(new Date());
 /** 오늘 고른 타로 카드 3장 (다 고르기 전이면 빈 목록) */
+/** 다시 뽑으면 카드 배치도 새로 섞인다 (같은 자리에 같은 카드가 있지 않게) */
+const todayDeck = () => dailyDeck(owner().id, store.tarotRedrawn(owner().id, today()) ? `${today()}#2` : today());
 function todayCards(): number[] {
   const picks = store.tarotPicks(owner().id, today());
   if (picks.length < SPREAD.length) return [];
-  const deck = dailyDeck(owner().id, today());
+  const deck = todayDeck();
   return picks.map((i) => deck[i]);
 }
-const shares = () => resolveMix(S.mix, { saju: !!S.profile, tarot: todayCards().length > 0 });
+const mixAvailable = () => ({ saju: !!S.profile, tarot: todayCards().length > 0 });
+const shares = () => resolveMix(S.mix, mixAvailable());
 /** 통계 몫이 없으면 '당첨 기록 안 씀' */
 const statModeOf = (stat: number): StatMode => (stat > 0 ? S.statMode : 'balanced');
 
 const MIX_NAME: Record<MixKey, string> = { saju: '사주', tarot: '타로', stat: '통계' };
 function mixField(): string {
   const sh = shares();
-  const rows = (['saju', 'tarot', 'stat'] as MixKey[]).map((k) => {
-    const blocked = (k === 'saju' && !S.profile) || (k === 'tarot' && !todayCards().length);
-    const on = S.mix.use[k] && !blocked;
+  const list = mixRows(S.mix, mixAvailable());
+  const rows = list.map(({ key: k, checked, waiting }) => {
+    const on = checked && !waiting;
     return `<div class="mix-row ${on ? '' : 'off'}">
-      <label class="switch"><input type="checkbox" data-mix="${k}" ${S.mix.use[k] ? 'checked' : ''} ${blocked ? 'disabled' : ''}><i></i>${MIX_NAME[k]}</label>
+      <label class="switch"><input type="checkbox" data-mix="${k}" ${checked ? 'checked' : ''}><i></i>${MIX_NAME[k]}</label>
       <input type="range" min="0" max="100" step="10" value="${S.mix.w[k]}" data-mixw="${k}" ${on ? '' : 'disabled'} aria-label="${MIX_NAME[k]} 비중">
       <b data-share="${k}">${Math.round(sh[k] * 100)}%</b></div>`;
   }).join('');
   const hints = [
-    S.profile ? '' : '<button type="button" class="chip" data-act="new-profile">사주를 쓰려면 생년월일 넣기</button>',
-    todayCards().length ? '' : '<button type="button" class="chip" data-tab="tarot">타로를 쓰려면 오늘의 카드 뽑기</button>',
+    list.some((r) => r.waiting) ? '<button type="button" class="chip" data-tab="tarot">오늘의 카드 3장을 뽑으면 타로가 반영돼요</button>' : '',
+    S.profile ? '' : '<button type="button" class="chip" data-act="new-profile">생년월일을 넣으면 사주도 섞을 수 있어요</button>',
   ].join('');
   return `<div class="field mix-field"><label>무엇을 섞을까요? (켠 것끼리 나눠요)</label>${rows}
     ${hints ? `<div class="mix-hints">${hints}</div>` : ''}
@@ -331,33 +340,44 @@ function fortuneCard(): string {
 }
 
 // ───────── 타로 탭 ─────────
-function tarotCardFace(c: number, label: string, delay?: number): string {
-  const card = CARDS[c];
-  return `<div class="tarot-face ${delay !== undefined ? 'flip' : ''}" style="--hue:${card.hue}${delay !== undefined ? `;animation-delay:${delay}ms` : ''}">
-    <small>${label}</small><span>${card.symbol}︎</span><b>${card.name}</b><em>${c}</em></div>`;
+function tarotCardFace(c: number, label: string, flip: boolean): string {
+  return `<figure class="tarot-slot ${flip ? 'flip' : ''}"><figcaption>${label}</figcaption>
+    <div class="tarot-card" role="img" aria-label="${label} 카드: ${CARDS[c].name}">
+      <div class="tarot-face" style="--hue:${CARDS[c].hue}">${faceArt(c)}</div>
+      <div class="tarot-rear">${backArt()}</div>
+    </div></figure>`;
 }
 
 function tarotTab(): string {
   const picks = store.tarotPicks(owner().id, today());
   const head = `<div class="eyebrow">${fmtDay(today())} · ${esc(S.profile?.name ?? '사주 없이')}</div><h2 class="big">오늘의 타로</h2>`;
   const foot = '<p class="hint-line">재미로 보는 운세예요. 당첨 확률과는 관계가 없어요.</p>';
+  const just = S.justPicked;
+  const deal = S.tarotDeal;
+  S.justPicked = null;
+  S.tarotDeal = false;
+  const redrawn = store.tarotRedrawn(owner().id, today());
   if (picks.length < SPREAD.length) {
+    const deck = todayDeck();
+    const slots = SPREAD.map((label, i) => (i < picks.length
+      ? tarotCardFace(deck[picks[i]], label, i === just)
+      : `<figure class="tarot-slot blank ${i === picks.length ? 'next' : ''}"><figcaption>${label}</figcaption><div class="tarot-card"></div></figure>`)).join('');
     return `<section class="card tarot">${head}
-      <p class="desc">마음을 가라앉히고 카드 ${SPREAD.length}장을 골라 주세요. <b>${SPREAD[picks.length]}</b> 카드를 고를 차례예요 (${picks.length}/${SPREAD.length}). 고른 결과는 오늘 하루 그대로예요.</p>
-      <div class="deck">${CARDS.map((_, i) => `<button class="tarot-back ${picks.includes(i) ? 'picked' : ''}" data-pick="${i}" ${picks.includes(i) ? 'disabled' : ''} aria-label="${i + 1}번째 카드">${picks.includes(i) ? SPREAD[picks.indexOf(i)] : '命'}</button>`).join('')}</div>${foot}</section>`;
+      <p class="desc">마음을 가라앉히고 카드 ${SPREAD.length}장을 골라 주세요. <b>${SPREAD[picks.length]}</b> 카드를 고를 차례예요 (${picks.length}/${SPREAD.length}). ${redrawn ? '다시 뽑는 기회를 썼으니 이번 결과는 오늘 하루 그대로예요.' : '마음에 안 들면 오늘 한 번만 다시 뽑을 수 있어요.'}</p>
+      <div class="spread">${slots}</div>
+      <div class="deck ${deal ? 'deal' : ''}">${CARDS.map((_, i) => `<button class="tarot-back ${picks.includes(i) ? 'picked' : ''}" style="--i:${i}" data-pick="${i}" ${picks.includes(i) ? 'disabled' : ''} aria-label="${i + 1}번째 카드">${picks.includes(i) ? '' : backArt()}</button>`).join('')}</div>${foot}</section>`;
   }
   const cards = todayCards();
-  const anim = S.tarotAnim;
-  S.tarotAnim = false;
   const texts = cards.map((c, i) => {
     const card = CARDS[c];
     const text = [card.general, card.money, card.advice][i];
-    return `<li><b>${SPREAD[i]} · ${card.name}</b><p>${text}</p><small>연결 번호 ${cardNumbers(c).join(', ')}</small></li>`;
+    return `<li style="--i:${i}"><b>${SPREAD[i]} · ${card.name}</b><p>${text}</p><small>연결 번호 ${cardNumbers(c).join(', ')}</small></li>`;
   }).join('');
   return `<section class="card tarot">${head}
-    <div class="spread">${cards.map((c, i) => tarotCardFace(c, SPREAD[i], anim ? i * 220 : undefined)).join('')}</div>
-    <ul class="tarot-text">${texts}</ul>
-    <button class="go" data-act="tarot-pick">이 카드를 섞어 번호 뽑기</button>${foot}</section>`;
+    <div class="spread done">${cards.map((c, i) => tarotCardFace(c, SPREAD[i], i === just)).join('')}</div>
+    <ul class="tarot-text ${just !== null ? 'reveal' : ''}">${texts}</ul>
+    <button class="go" data-act="tarot-pick">이 카드를 섞어 번호 뽑기</button>
+    ${redrawn ? '<p class="hint-line">오늘은 다시 뽑기를 이미 썼어요. 내일 새로 고를 수 있어요.</p>' : `<button class="btn2 tarot-redraw" data-act="tarot-redraw">${S.redrawArmed ? '한 번 더 누르면 지금 카드가 사라져요' : '다시 뽑기 (오늘 한 번)'}</button>`}${foot}</section>`;
 }
 
 // ───────── 기록 카드 ─────────
@@ -487,7 +507,11 @@ function statCard(): string {
 }
 
 // ───────── 전체 그리기 ─────────
+let renderedTab: Tab | null = null;
 function render() {
+  S.tarotDeal = S.tab === 'tarot' && renderedTab !== 'tarot';
+  if (S.tab !== 'tarot') S.redrawArmed = false;
+  renderedTab = S.tab;
   const profiles = store.profiles();
   $app.innerHTML = `<div class="wrap">
     <header>
@@ -832,7 +856,9 @@ $app.addEventListener('click', (e) => {
     const picks = store.tarotPicks(owner().id, today());
     if (picks.length >= SPREAD.length) return;
     store.saveTarotPicks(owner().id, today(), [...picks, Number(t.dataset.pick)]);
-    S.tarotAnim = picks.length + 1 === SPREAD.length;
+    S.justPicked = picks.length;
+    // 카드를 다 뽑으면 타로를 섞기에 바로 켠다 (번호 뽑기 탭에서 끌 수 있다)
+    if (picks.length + 1 === SPREAD.length) { S.mix.use.tarot = true; clearResults(); }
     return render();
   }
   if (t.dataset.num) {
@@ -866,6 +892,14 @@ $app.addEventListener('click', (e) => {
     return render();
   }
   switch (t.dataset.act) {
+    case 'tarot-redraw':
+      if (!S.redrawArmed) { S.redrawArmed = true; return render(); }
+      S.redrawArmed = false;
+      store.redrawTarot(owner().id, today());
+      clearResults();
+      renderedTab = null; // 카드를 다시 펼친다
+      window.scrollTo(0, 0);
+      return render();
     case 'why':
       S.showWhy = !S.showWhy;
       S.animate = false;
@@ -949,7 +983,7 @@ $app.addEventListener('input', (e) => {
     S.mix.w[t.dataset.mixw as MixKey] = Number(t.value);
     // 슬라이더를 끄는 중에는 다시 그리지 않고 숫자만 바꾼다
     const sh = shares();
-    for (const k of ['saju', 'tarot', 'stat'] as MixKey[]) document.querySelector(`[data-share=${k}]`)!.textContent = `${Math.round(sh[k] * 100)}%`;
+    for (const k of ['saju', 'tarot', 'stat'] as MixKey[]) document.querySelector(`[data-share=${k}]`)?.replaceChildren(`${Math.round(sh[k] * 100)}%`);
     document.getElementById('mixNow')!.textContent = `지금: ${mixLabel(sh, S.statMode)}`;
     store.saveSettings(owner().id, currentSettings());
   }

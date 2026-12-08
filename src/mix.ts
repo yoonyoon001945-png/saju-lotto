@@ -29,6 +29,20 @@ export function resolveMix(m: MixState, available: { saju: boolean; tarot: boole
   return out;
 }
 
+export interface MixRow {
+  key: MixKey;
+  checked: boolean;
+  /** 켰지만 오늘의 카드를 아직 안 뽑아 반영되지 않는 상태 */
+  waiting: boolean;
+}
+
+/** 화면에서 고를 수 있는 줄. 사주 정보가 없으면 사주는 건너뛴다 */
+export function mixRows(m: MixState, available: { saju: boolean; tarot: boolean }): MixRow[] {
+  return (['saju', 'tarot', 'stat'] as MixKey[])
+    .filter((k) => k !== 'saju' || available.saju)
+    .map((key) => ({ key, checked: m.use[key], waiting: key === 'tarot' && m.use.tarot && !available.tarot }));
+}
+
 export function mixLabel(s: Shares, statMode: StatMode): string {
   const p = (x: number) => `${Math.round(x * 100)}%`;
   const parts: string[] = [];

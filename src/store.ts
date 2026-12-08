@@ -26,6 +26,12 @@ export interface HistoryEntry { id: string; profileId?: string; profileName: str
 
 const K = { profiles: 'saju-lotto:profiles', history: 'saju-lotto:history', draws: 'saju-lotto:extra-draws', current: 'saju-lotto:current', theme: 'saju-lotto:theme', settings: 'saju-lotto:settings', mine: 'saju-lotto:my-numbers', tarot: 'saju-lotto:tarot' };
 
+interface TarotDay {
+  date: string;
+  picks: number[];
+  redrawn?: boolean;
+}
+
 /** 백업 파일 형식 버전. 구조를 바꾸면 올린다 */
 const BACKUP_VERSION = 1;
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -188,11 +194,26 @@ export function createStore(kv: KV, onWriteError: (message: string) => void = ()
 
     /** 오늘 고른 타로 자리 (사람별, 그날 것만) */
     tarotPicks(ownerId: string, date: string): number[] {
-      const v = read<Record<string, { date: string; picks: number[] }>>(K.tarot, {})[ownerId];
+      const v = read<Record<string, TarotDay>>(K.tarot, {})[ownerId];
       return v?.date === date ? v.picks : [];
     },
     saveTarotPicks(ownerId: string, date: string, picks: number[]) {
-      write(K.tarot, { ...read<Record<string, unknown>>(K.tarot, {}), [ownerId]: { date, picks } });
+      const all = read<Record<string, TarotDay>>(K.tarot, {});
+      const redrawn = all[ownerId]?.date === date && all[ownerId].redrawn;
+      write(K.tarot, { ...all, [ownerId]: { date, picks, ...(redrawn ? { redrawn } : {}) } });
+    },
+    /** 오늘 이미 다시 뽑기를 썼는지 */
+    tarotRedrawn(ownerId: string, date: string): boolean {
+      const v = read<Record<string, TarotDay>>(K.tarot, {})[ownerId];
+      return v?.date === date && !!v.redrawn;
+    },
+    /** 오늘 카드를 비우고 다시 고르게 한다. 하루 한 번만 */
+    redrawTarot(ownerId: string, date: string): boolean {
+      const all = read<Record<string, TarotDay>>(K.tarot, {});
+      const v = all[ownerId];
+      if (v?.date !== date || v.redrawn) return false;
+      write(K.tarot, { ...all, [ownerId]: { date, picks: [], redrawn: true } });
+      return true;
     },
 
     theme: () => read<'light' | 'dark'>(K.theme, 'light'),

@@ -228,4 +228,19 @@ describe('오늘의 타로 저장', () => {
     expect(s.tarotPicks('me', '2026-12-08')).toEqual([]);
     expect(s.tarotPicks('mom', '2026-12-07')).toEqual([]);
   });
+
+  it('하루에 한 번만 다시 뽑을 수 있고, 다음 날에는 다시 기회가 생긴다', () => {
+    const map = new Map<string, string>();
+    const s = createStore({ getItem: (k) => map.get(k) ?? null, setItem: (k, v) => void map.set(k, v) });
+    s.saveTarotPicks('me', '2026-12-08', [3, 1, 20]);
+    expect(s.tarotRedrawn('me', '2026-12-08')).toBe(false);
+    expect(s.redrawTarot('me', '2026-12-08')).toBe(true);
+    expect(s.tarotPicks('me', '2026-12-08')).toEqual([]);
+    // 새로 고르는 동안에도 '다시 뽑음' 표시가 남는다
+    s.saveTarotPicks('me', '2026-12-08', [5, 6, 7]);
+    expect(s.tarotRedrawn('me', '2026-12-08')).toBe(true);
+    expect(s.redrawTarot('me', '2026-12-08')).toBe(false);
+    expect(s.tarotPicks('me', '2026-12-08')).toEqual([5, 6, 7]);
+    expect(s.tarotRedrawn('me', '2026-12-09')).toBe(false);
+  });
 });
