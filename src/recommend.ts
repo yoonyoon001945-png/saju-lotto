@@ -104,6 +104,7 @@ export function recommend(opts: RecommendOptions, draws: Draw[], elementCount: R
   const out: TicketSet[] = [];
   const seen = new Set<string>();
   let tries = 0;
+  let dupSkips = 0; // 같은 세트가 또 나와서 버린 횟수 (합계 조건으로 버린 시도와 따로 센다)
   while (out.length < opts.sets) {
     if (++tries > 20000) throw new Error('조건이 너무 까다로워서 번호를 만들 수 없어요. 합계 범위나 제외수를 줄여 보세요.');
     const nums = one().sort((a, b) => a - b);
@@ -111,7 +112,7 @@ export function recommend(opts: RecommendOptions, draws: Draw[], elementCount: R
     if (opts.sumRange && (sum < opts.sumRange[0] || sum > opts.sumRange[1])) continue;
     const key = nums.join(',');
     // 같은 세트가 겹치지 않게 (고정수 6개처럼 어쩔 수 없을 때는 허용)
-    if (seen.has(key) && tries < 5000) continue;
+    if (seen.has(key) && dupSkips < 2000) { dupSkips++; continue; }
     seen.add(key);
     out.push(describe(nums));
   }

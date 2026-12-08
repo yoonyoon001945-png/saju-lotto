@@ -66,7 +66,7 @@ describe('nextDrawInfo (한국 시각, 토요일 20:00 판매 마감)', () => {
     expect(nextDrawInfo(l, kst('2026-12-05T20:00:00'))).toEqual({ round: 1254, date: '2026-12-12' });
   });
   it('몇 주 지나면 그만큼 건너뛴다', () => {
-    expect(nextDrawInfo(l, kst('2026-12-27T10:00:00'))).toEqual({ round: 1256, date: '2027-01-02' });
+    expect(nextDrawInfo(l, kst('2026-12-27T10:00:00'))).toEqual({ round: 1257, date: '2027-01-02' });
   });
   it('UTC 로는 아직 같은 날이어도 한국 시각으로 판단', () => {
     // 2026-12-05T11:30Z = 한국 20:30

@@ -1,11 +1,11 @@
 import { computeSaju, ELEMENTS, type BirthInput, type Element, type Saju } from './saju';
 import { findPlace, placeLabel, regionOf, REGIONS, searchPlaces } from './places';
-import { drawUrl, nextDrawInfo, parseDrawResponse, type Draw } from './draws';
+import { drawUrl, nextDrawInfo, validDraws, type Draw } from './draws';
 import { checkTicket, recommend, type OddEven, type StatMode, type TicketSet } from './recommend';
 import { createStore, type Profile, type Settings } from './store';
 import { MAX_FIXED, toggleBoard, type Mark } from './board';
 import { historyStep } from './nav';
-import { expectedLatestRound } from './sync';
+import { addDraws, fetchNewer, isStale, shouldAutoSync, syncErrorMessage, type GetJson, type SyncError } from './sync';
 import { DRAW_BASE, fetchJson } from './net';
 import { Capacitor, SystemBars, SystemBarsStyle } from '@capacitor/core';
 import { backtest, THEORY, type BacktestResult } from './backtest';
@@ -18,7 +18,7 @@ import { analyzeSets, mixSummary, REASON_NOTE } from './reasons';
 import { SUM_MODES, sumRangeOf, sumShare, type SumMode } from './sums';
 import { BRANCH_SLOTS, parseDate, parseTime, wallTimeForBranch } from './birthText';
 
-const store = createStore(localStorage);
+const store = createStore(localStorage, (msg) => toast(msg));
 const $app = document.getElementById('app')!;
 
 // ───────── 상태 ─────────
@@ -255,7 +255,7 @@ function boardCard(): string {
 
 // ───────── 결과 카드 ─────────
 function resultCard(): string {
-  const nx = latest() ? nextDrawInfo(latest()) : null;
+  const nx = nextInfo();
   const head = `${nx ? `<div class="eyebrow">제${nx.round}회 · ${fmtDay(nx.date)}</div>` : ''}<h2>추천 번호</h2>`;
   if (!S.results.length) return `<section class="card">${head}<div class="empty">조건을 고르고 <b>번호 뽑기</b>를 눌러 보세요.</div></section>`;
   const rows = S.results.map((s, i) => {
@@ -310,7 +310,7 @@ const mixText = () => mixLabel(weekShares(), S.statMode);
 
 function fortuneCard(): string {
   if (!latest()) return '';
-  const nx = nextDrawInfo(latest());
+  const nx = nextInfo()!;
   const f = fortuneOf(nx.round);
   const left = daysLeft(nx.date);
   const head = `<div class="eyebrow">제${nx.round}회 · ${fmtDay(nx.date)}${left > 0 ? ` · ${left}일 남음` : left === 0 ? ' · 오늘 추첨' : ''}</div><h2 class="big">${S.profile ? '이번 주 운명 번호' : '이번 주 추천 번호'}</h2>`;
@@ -584,65 +584,63 @@ function generate() {
   if (!S.error && window.innerWidth < 920) document.getElementById('resultCard')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
-async function fetchRound(round?: number): Promise<Draw> {
-  const d = parseDrawResponse(await fetchJson(drawUrl(DRAW_BASE, round)));
-  if (!d) throw new Error('아직 없는 회차');
-  return d;
-}
+const fetchDraw: GetJson = (round) => fetchJson(drawUrl(DRAW_BASE, round));
 
-function addDraws(added: Draw[]) {
-  const have = new Set(S.draws.map((d) => d.round));
-  const fresh = added.filter((d) => !have.has(d.round) && (have.add(d.round), true));
-  if (!fresh.length) return;
-  const saved = new Set(store.extraDraws().map((d) => d.round));
-  store.saveExtraDraws([...store.extraDraws(), ...fresh.filter((d) => !saved.has(d.round))]);
+/** 검사를 통과한 새 회차만 화면 기록과 저장소에 더한다. 더한 개수를 돌려준다 */
+function applyDraws(added: Draw[]): number {
+  const fresh = addDraws(S.draws, added);
+  if (!fresh.length) return 0;
+  store.saveExtraDraws([...store.extraDraws(), ...fresh]);
   S.draws = [...S.draws, ...fresh].sort((a, b) => a.round - b.round);
+  return fresh.length;
 }
 
-/** 동행복권에서 최신 회차를 확인하고, 그 사이 빠진 회차까지 받는다 */
-async function fetchNewer(): Promise<Draw[]> {
-  const have = latest()?.round ?? 0;
-  const newest = await fetchRound();
-  const added: Draw[] = [];
-  for (let r = have + 1; r < newest.round; r++) added.push(await fetchRound(r));
-  if (newest.round > have) added.push(newest);
-  return added;
-}
+/** 지금 한국 시각 기준으로 살 수 있는 다음 회차 */
+const nextInfo = () => (latest() ? nextDrawInfo(latest(), new Date()) : null);
 
-/** 매주 토요일 밤 9시 당첨 발표 이후 새 회차가 빠져 있을 때만 동행복권에서 받아온다 */
-let syncing = false;
-async function autoSync() {
+/** 기록이 오래됐으면(발표된 회차가 빠짐) 번호 저장을 막는다 */
+function canSave(): boolean {
   const l = latest();
-  if (syncing || !l || expectedLatestRound(l, new Date()) <= l.round) return;
+  if (l && isStale(l, new Date())) {
+    toast('새 회차를 먼저 받아 주세요. 맨 위 당첨번호 배너의 새로고침 버튼을 눌러 주세요');
+    return false;
+  }
+  return true;
+}
+
+let syncing = false;
+/** 받는 중 상태는 어떤 경우에도 끝나면 풀린다 (통신에는 12초 제한이 있다) */
+async function syncDraws(): Promise<{ count: number; error?: SyncError }> {
   syncing = true;
   try {
-    const added = await fetchNewer();
-    if (!added.length) return;
-    addDraws(added);
-    toast(`새 회차를 받아왔어요 (제${added[added.length - 1].round}회까지)`);
-    render();
-  } catch {
-    /* 인터넷이 안 되거나 아직 발표 전이면 다음에 다시 */
+    const { added, error } = await fetchNewer(fetchDraw, S.draws);
+    // 중간에 실패해도 받은 데까지는 저장한다
+    return { count: applyDraws(added), error };
   } finally {
     syncing = false;
   }
 }
 
+/** 매주 토요일 밤 9시 당첨 발표 이후 새 회차가 빠져 있을 때(또는 가운데 구멍이 있을 때)만 동행복권에서 받아온다 */
+async function autoSync() {
+  if (!shouldAutoSync(S.draws, new Date(), syncing)) return;
+  const { count, error } = await syncDraws();
+  if (count) { toast(`새 회차를 받아왔어요 (제${latest().round}회까지)`); render(); }
+  // 자동 확인은 조용히: 아직 발표 전이거나 오프라인이면 다음에 다시. 이상한 응답만 알린다
+  else if (error && error.kind === 'bad-response') toast(syncErrorMessage(error.kind));
+}
+
 async function refreshDraws() {
+  if (syncing) return toast('이미 새 회차를 확인하고 있어요');
   toast('새 회차를 확인하고 있어요…');
-  try {
-    const added = await fetchNewer();
-    if (!added.length) return toast(`이미 최신이에요 (제${latest()?.round ?? 0}회)`);
-    addDraws(added);
-    toast(`제${added[added.length - 1].round}회까지 추가했어요`);
-    render();
-  } catch {
-    toast('새 회차를 받지 못했어요. 인터넷 연결을 확인하고 잠시 뒤 다시 눌러 주세요.');
-  }
+  const { count, error } = await syncDraws();
+  if (count) render();
+  if (error) return toast(count ? `제${latest().round}회까지 받았어요. ${syncErrorMessage(error.kind)}` : syncErrorMessage(error.kind));
+  toast(count ? `제${latest().round}회까지 추가했어요` : `이미 최신이에요 (제${latest()?.round ?? 0}회)`);
 }
 
 function copyResults() {
-  const nx = latest() ? nextDrawInfo(latest()) : null;
+  const nx = nextInfo();
   const text = [`사주 로또 추천 번호${nx ? ` (제${nx.round}회)` : ''}`, ...S.results.map((s, i) => `${String.fromCharCode(65 + i)}: ${s.numbers.join(' ')}`)].join('\n');
   navigator.clipboard.writeText(text).then(() => toast('복사했어요'), () => toast('복사하지 못했어요'));
 }
@@ -847,8 +845,8 @@ $app.addEventListener('click', (e) => {
   if (t.dataset.unmark) { delete S.board[Number(t.dataset.unmark)]; return render(); }
   if (t.dataset.star) {
     const i = Number(t.dataset.star);
-    if (!latest() || S.savedIdx.includes(i)) return;
-    store.addHistory({ profileId: owner().id, profileName: owner().name, round: nextDrawInfo(latest()).round, sets: [S.results[i].numbers] });
+    if (!latest() || S.savedIdx.includes(i) || !canSave()) return;
+    store.addHistory({ profileId: owner().id, profileName: owner().name, round: nextInfo()!.round, sets: [S.results[i].numbers] });
     S.savedIdx = [...S.savedIdx, i];
     toast(`${String.fromCharCode(65 + i)}세트를 저장했어요`);
     return render();
@@ -891,8 +889,8 @@ $app.addEventListener('click', (e) => {
     case 'fortune-open': S.fortuneOpen = true; S.fortuneAnim = true; return render();
     case 'fortune-save':
     case 'fortune-copy': {
-      if (!latest()) return;
-      const r = nextDrawInfo(latest()).round;
+      if (!latest() || !canSave()) return;
+      const r = nextInfo()!.round;
       const nums = fortuneOf(r).numbers;
       if (t.dataset.act === 'fortune-copy') {
         void navigator.clipboard.writeText(`제${r}회 운명 번호: ${nums.join(' ')}`).then(() => toast('복사했어요'));
@@ -918,10 +916,10 @@ $app.addEventListener('click', (e) => {
       return render();
     }
     case 'save': {
-      if (!latest()) return;
+      if (!latest() || !canSave()) return;
       const rest = S.results.map((_, i) => i).filter((i) => !S.savedIdx.includes(i));
       if (!rest.length) return;
-      store.addHistory({ profileId: owner().id, profileName: owner().name, round: nextDrawInfo(latest()).round, sets: rest.map((i) => S.results[i].numbers) });
+      store.addHistory({ profileId: owner().id, profileName: owner().name, round: nextInfo()!.round, sets: rest.map((i) => S.results[i].numbers) });
       S.savedIdx = S.results.map((_, i) => i);
       toast(`${rest.length}세트를 저장했어요 · 내 번호 탭에서 볼 수 있어요`);
       return render();
@@ -985,7 +983,7 @@ function applyTheme(t: 'light' | 'dark') {
 // ───────── 시작 ─────────
 async function init() {
   applyTheme(store.theme());
-  const base: Draw[] = await fetch(`${import.meta.env.BASE_URL}draws.json`).then((r) => r.json()).catch(() => []);
+  const base: Draw[] = validDraws(await fetch(`${import.meta.env.BASE_URL}draws.json`).then((r) => r.json()).catch(() => []));
   const have = new Set(base.map((d) => d.round));
   S.draws = [...base, ...store.extraDraws().filter((d) => !have.has(d.round))].sort((a, b) => a.round - b.round);
   const profiles = store.profiles();

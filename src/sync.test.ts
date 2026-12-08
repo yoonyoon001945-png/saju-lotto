@@ -67,12 +67,12 @@ describe('fetchRoundChecked (받은 회차가 요청한 회차인지 확인)', (
 
 describe('fetchNewer (빠진 회차 받기)', () => {
   it('최신까지 빠진 회차를 순서대로 받는다', async () => {
-    const r = await fetchNewer(async (n) => mk(n ?? 5), [mk(1), mk(2)]);
+    const r = await fetchNewer(async (n) => raw(n ?? 5), [mk(1), mk(2)]);
     expect(r.added.map((d) => d.round)).toEqual([3, 4, 5]);
     expect(r.error).toBeUndefined();
   });
   it('중간에 실패하면 받은 데까지 돌려주고 오류도 알린다', async () => {
-    const f = async (n?: number) => { if (n === 4) throw new SyncError('offline', 'x'); return mk(n ?? 5); };
+    const f = async (n?: number) => { if (n === 4) throw new SyncError('offline', 'x'); return raw(n ?? 5); };
     const r = await fetchNewer(f, [mk(1), mk(2)]);
     expect(r.added.map((d) => d.round)).toEqual([3]);
     expect(r.error?.kind).toBe('offline');
@@ -83,11 +83,11 @@ describe('fetchNewer (빠진 회차 받기)', () => {
     expect(r.error?.kind).toBe('bad-response');
   });
   it('이미 최신이면 아무것도 받지 않는다', async () => {
-    const r = await fetchNewer(async (n) => mk(n ?? 2), [mk(1), mk(2)]);
+    const r = await fetchNewer(async (n) => raw(n ?? 2), [mk(1), mk(2)]);
     expect(r.added).toEqual([]);
   });
   it('가운데 구멍도 다시 받는다 (저장값에서 버려진 회차)', async () => {
-    const r = await fetchNewer(async (n) => mk(n ?? 4), [mk(1), mk(3), mk(4)]);
+    const r = await fetchNewer(async (n) => raw(n ?? 4), [mk(1), mk(3), mk(4)]);
     expect(r.added.map((d) => d.round)).toEqual([2]);
   });
 });
